@@ -5,3 +5,4 @@ modulos/build/*
 modulos/dist/*
 tempCodeRunnerFile.py
 .vscode/*
+_pycache__/*

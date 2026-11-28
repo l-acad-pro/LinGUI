@@ -4,16 +4,17 @@ Aplicação GUI para tokenização, lematização, etiquetagem POS e análise de
 Utiliza NLTK e spaCy para processamento de texto em português e inglês.
 """
 
+from turtle import st
+
 import wikipediaapi
 import re
-import sys
 from tkinter import messagebox, filedialog, simpledialog
 import tkinter as tk
 import tkinter.ttk as tk2
 import csv
 import json
 import ttkbootstrap as tb
-from modulos import selecionar_modelo_spacy, configurar_wiki, ferramentas_nltk, ferramentas_spacy, configuracao, recursos
+from modulos import selecionar_modelo_spacy, configurar_wiki, ferramentas_nltk, ferramentas_spacy, configuracao, recursos, utils
 
 # Configura NLTK para funcionar com PyInstaller
 recursos.configurar_nltk_data()
@@ -33,6 +34,15 @@ texto_antes_limpar_conteudo = None
 limite_inicio = None
 limite_fim = None
 texto_original = None
+
+# Controle do tamanho de exibiçã
+
+ctrl_tamanho = {
+    "Pequeno": 10,
+    "Médio": 16,
+    "Grande": 24,
+    "Muito Grande": 30,
+}
 
 # Variáveis para controle do processamento spaCy
 spacy_processado_completo = False
@@ -92,7 +102,6 @@ class Dica:
 def fechar_programa():
     """Encerra o programa de forma segura"""
     janela_principal.destroy()
-    sys.exit(0)
 
 
 def atualizar_config_wiki(agente_usuario, idioma, mostrar_msg=True):
@@ -195,7 +204,6 @@ def atualizar_contador_texto(event=None):
     total_chars = len(conteudo) - 1
     if total_chars > 0:
         texto_etq_contador.config(text=f"Caracteres: {total_chars}")
-        texto_etq_contador.pack(padx=5, pady=2)
     else:
         texto_etq_contador.pack_forget()
     
@@ -264,13 +272,13 @@ def definir_limites_caracteres():
             wk_text_resumo.delete("1.0", tk.END)
             wk_text_resumo.insert(tk.END, fragmento)
             wk_text_resumo.config(state='disabled')
-            atualizar_contador_resumo()
+            atualizar_contador_wk()
         else:
             wk_text_conteudo.config(state='normal')
             wk_text_conteudo.delete("1.0", tk.END)
             wk_text_conteudo.insert(tk.END, fragmento)
             wk_text_conteudo.config(state='disabled')
-            atualizar_contador_conteudo()
+            atualizar_contador_wk()
     
     texto_btn_limitar.config(text="Remover Limites", command=resetar_limites)
     wk_btn_limitar_resumo.config(text="Remover Limites", command=resetar_limites)
@@ -303,13 +311,13 @@ def resetar_limites():
             wk_text_resumo.delete("1.0", tk.END)
             wk_text_resumo.insert(tk.END, texto_original)
             wk_text_resumo.config(state='disabled')
-            atualizar_contador_resumo()
+            atualizar_contador_wk()
         else:
             wk_text_conteudo.config(state='normal')
             wk_text_conteudo.delete("1.0", tk.END)
             wk_text_conteudo.insert(tk.END, texto_original)
             wk_text_conteudo.config(state='disabled')
-            atualizar_contador_conteudo()
+            atualizar_contador_wk()
     
     limite_inicio = None
     limite_fim = None
@@ -322,28 +330,26 @@ def resetar_limites():
     messagebox.showinfo("Limites Removidos", "Os limites de caracteres foram removidos.\nO texto completo será processado.", parent=janela_principal)
 
 
-def atualizar_contador_resumo(event=None):
-    """Atualiza o contador de caracteres da sub-aba Resumo"""
+def atualizar_contador_wk(event=None):
+    """Atualiza o contador de caracteres da sub-aba ativa da Wikipedia."""
     ocultar_etqs_sentimento()
-    conteudo = wk_text_resumo.get("1.0", tk.END)
-    total_chars = len(conteudo) - 1
-    if total_chars > 0:
-        wk_etq_contador_resumo.config(text=f"Caracteres: {total_chars}")
-        wk_etq_contador_resumo.pack(padx=5, pady=2)
-    else:
-        wk_etq_contador_resumo.pack_forget()
+    nome = wiki_sub_notebook.tab(wiki_sub_notebook.select(), "text")
 
-
-def atualizar_contador_conteudo(event=None):
-    """Atualiza o contador de caracteres da sub-aba Conteúdo"""
-    ocultar_etqs_sentimento()
-    conteudo = wk_text_conteudo.get("1.0", tk.END)
-    total_chars = len(conteudo) - 1
-    if total_chars > 0:
-        wk_etq_contador_conteudo.config(text=f"Caracteres: {total_chars}")
-        wk_etq_contador_conteudo.pack(padx=5, pady=2)
+    if nome == "Resumo":
+        conteudo = wk_text_resumo.get("1.0", "end-1c")
+    elif nome == "Conteúdo":
+        conteudo = wk_text_conteudo.get("1.0", "end-1c")
     else:
-        wk_etq_contador_conteudo.pack_forget()
+        wk_etq_contador.pack_forget()
+        return
+
+    total_chars = len(conteudo)
+    if total_chars > 0:
+        wk_etq_contador.config(text=f"Caracteres: {total_chars}")
+        wk_etq_contador.pack(padx=5, pady=2)
+    else:
+        wk_etq_contador.pack_forget()
+
 
 
 def abrir_arquivo():
@@ -698,8 +704,7 @@ def wk_buscar():
         wk_text_conteudo.insert(tk.END, page.text)
         wk_text_conteudo.config(state='disabled')
         
-        atualizar_contador_resumo()
-        atualizar_contador_conteudo()
+        atualizar_contador_wk()
         
         # Reseta os botões da Wikipedia ao buscar novo conteúdo
         resetar_estado_texto("resumo")
@@ -713,20 +718,13 @@ try:
     janela_principal = tb.Window(themename="cosmo")
 except Exception:
     janela_principal = tk.Tk()
+    messagebox.showinfo("Aviso", "O tema não pode ser carregado. Verifique se possui o pacote 'ttkbootstrap' instalado.\n\n Inicializando com o tkinter padrão")
 
 janela_principal.title("Ferramenta de Processamento de Linguagem Natural")
+estilo = tk2.Style(janela_principal)
+estilo.configure(".")
 
-# Obtém dimensões da tela e calcula 80%
-largura_tela = janela_principal.winfo_screenwidth()
-altura_tela = janela_principal.winfo_screenheight()
-largura_janela = int(largura_tela * 0.8)
-altura_janela = int(altura_tela * 0.8)
-
-# Centraliza a janela na tela
-x = (largura_tela - largura_janela) // 2
-y = (altura_tela - altura_janela) // 2
-
-janela_principal.geometry(f"{largura_janela}x{altura_janela}+{x}+{y}")
+utils.centralizar_janela_p(janela_principal, 0.8)
 
 
 def carregar_configuracoes_salvas():
@@ -754,6 +752,109 @@ def carregar_configuracoes_salvas():
 
 carregar_configuracoes_salvas()
 
+def brlg_y(elemento=None):
+    barra_rlg = tk2.Scrollbar(elemento.master, orient="vertical", command=elemento.yview)
+    def atualizar(first, last):
+        barra_rlg.set(first, last)
+
+        if float(first) == 0.0 and float(last) == 1.0:
+            barra_rlg.pack_forget()
+        else:
+            barra_rlg.pack(side=tk.RIGHT, fill=tk.Y, before=elemento)
+
+    elemento.configure(yscrollcommand=atualizar)
+    elemento.bind("<Configure>", lambda e: atualizar(*elemento.yview()))
+
+    return barra_rlg
+
+def brlg_x_y(elemento=None):
+    barra_rlg_y = tk2.Scrollbar(elemento.master, orient="vertical", command=elemento.yview)
+    barra_rlg_x = tk2.Scrollbar(elemento.master, orient="horizontal", command=elemento.xview)
+
+    def atualizar_y(first, last):
+        barra_rlg_y.set(first, last)
+
+        if float(first) == 0.0 and float(last) == 1.0:
+            barra_rlg_y.pack_forget()
+        else:
+            barra_rlg_y.pack(side=tk.RIGHT, fill=tk.Y, before=elemento)
+
+    def atualizar_x(first, last):
+        barra_rlg_x.set(first, last)
+
+        if float(first) == 0.0 and float(last) == 1.0:
+            barra_rlg_x.pack_forget()
+        else:
+            barra_rlg_x.pack(side=tk.BOTTOM, fill=tk.X, before=elemento)
+
+    elemento.configure(
+        yscrollcommand=atualizar_y,
+        xscrollcommand=atualizar_x
+    )
+
+    elemento.bind("<Configure>", lambda e: (
+        atualizar_y(*elemento.yview()),
+        atualizar_x(*elemento.xview())
+    ))
+
+    return barra_rlg_y, barra_rlg_x
+
+def modal_tamanho ():
+    """Exibe janela modal para configurar tamanho do texto de exibição"""
+
+    def aplicar_tamanho():
+        opcao_widgets = cb_tmn_wdgts.get()
+        opcao_texto = cb_tmn_txt.get()
+
+        if not opcao_widgets or not opcao_texto:
+            messagebox.showwarning(
+                "Seleção necessária",
+                "Selecione os dois tamanhos antes de aplicar.",
+                parent=janela_modal,
+            )
+            return
+
+        tamanho_widgets = ctrl_tamanho[opcao_widgets]
+        tamanho_texto = ctrl_tamanho[opcao_texto]
+
+        # Aplica aos widgets ttk que usam a fonte padrão do tema.
+        estilo.configure(".", font=("", tamanho_widgets))
+
+        # Aplica aos widgets Text da janela principal.
+        for widget_texto in (
+            texto_text,
+            nltk_text,
+            spacy_text,
+            wk_text_resumo,
+            wk_text_conteudo,
+        ):
+            widget_texto.configure(font=("", tamanho_texto))
+
+        cb_tmn_txt.set("")
+
+        janela_modal.destroy()
+
+    janela_modal = tk.Toplevel(janela_principal)
+    janela_modal.title("Configurar Tamanho do Texto de Exibição")
+    janela_modal.transient(janela_principal)
+    janela_modal.grab_set()
+    janela_modal.focus_set()
+
+    lbl_tamanho = tk2.Label(janela_modal, text="Selecione o tamanho dos elementos deexibição:")
+    lbl_tamanho.pack(padx=10, pady=10)
+
+    cb_tmn_wdgts = tk2.Combobox(janela_modal, values=list(ctrl_tamanho.keys()), state="readonly")
+    cb_tmn_wdgts.pack(padx=10, pady=10)
+
+    lbl_tmn_txt = tk2.Label(janela_modal, text="Selecione o tamanho do texto de exibição:")
+    lbl_tmn_txt.pack(padx=10, pady=10)
+
+    cb_tmn_txt = tk2.Combobox(janela_modal, values=list(ctrl_tamanho.keys()), state="readonly")
+    cb_tmn_txt.pack(padx=10, pady=10)
+    #
+    btn_aplicar = tk2.Button(janela_modal, text="Aplicar", command=aplicar_tamanho)
+    btn_aplicar.pack(pady=10)
+
 # === BARRA DE MENU ===
 barra_menu = tk.Menu(janela_principal)
 janela_principal.config(menu=barra_menu)
@@ -763,32 +864,39 @@ menu_arquivo.add_command(label="Abrir Arquivo", accelerator="Ctrl+O", command=ab
 janela_principal.bind("<Control-o>", lambda event: abrir_arquivo())
 menu_arquivo.add_separator()
 menu_arquivo.add_command(label="Sair", accelerator="Alt+F4", command=fechar_programa)
-barra_menu.add_cascade(label="Arquivo", menu=menu_arquivo)
+barra_menu.add_cascade(label="Arquivo", menu=menu_arquivo, underline=0)
 
 menu_corpora = tk.Menu(barra_menu, tearoff=0)
 menu_corpora.add_command(label="Selecionar Corpus do NLTK", accelerator="Alt+C", command=lambda: ferramentas_nltk.janela_selecionar_corpora(janela_principal, carregar_texto_corpus))
 janela_principal.bind("<Alt-c>", lambda event: ferramentas_nltk.janela_selecionar_corpora(janela_principal, carregar_texto_corpus))
-barra_menu.add_cascade(label="Corpora", menu=menu_corpora)
+barra_menu.add_cascade(label="Corpora", menu=menu_corpora, underline=0)
 
 menu_config = tk.Menu(barra_menu, tearoff=0)
 menu_config.add_command(label="Configurar API da Wikipedia", command=lambda: configurar_wiki.janela_wkcfg(janela_principal, atualizar_config_wiki, AGENTE_USUARIO))
 menu_config.add_command(label="Selecionar Modelo SpaCy", command=lambda: selecionar_modelo_spacy.abrir_janela_selecionar_modelo(janela_principal))
-barra_menu.add_cascade(label="Configurações", menu=menu_config)
+menu_config.add_command(label="Configurar tamanho do texto de exibição", command=modal_tamanho)
+barra_menu.add_cascade(label="Configurações", menu=menu_config, underline=1)
 
 menu_ajuda = tk.Menu(barra_menu, tearoff=0)
 menu_ajuda.add_command(label="Etiquetas morfossintáticas (POS tags)", accelerator="Alt+P", command=exibir_pos_tags)
 janela_principal.bind("<Alt-p>", lambda event: exibir_pos_tags())
-menu_ajuda.add_command(label="Sobre", accelerator="F1", command=lambda: messagebox.showinfo("Sobre", "Software criado seguindos a filosofia de Software Livre do Robert Stallman."))
-janela_principal.bind("<F1>", lambda event: messagebox.showinfo("Sobre", "Software criado seguindos a filosofia de Software Livre do Robert Stallman."))
-barra_menu.add_cascade(label="Ajuda", menu=menu_ajuda)
+menu_ajuda.add_command(label="Sobre", accelerator="F1", command=lambda: messagebox.showinfo("Sobre", "Software criado seguindo a filosofia de Software Livre do Robert Stallman."))
+janela_principal.bind("<F1>", lambda event: messagebox.showinfo("Sobre", "Software criado seguindo a filosofia de Software Livre do Robert Stallman."))
+barra_menu.add_cascade(label="Ajuda", menu=menu_ajuda, underline=1)
+
+estilo_frame = tk2.Style()
+estilo_frame.configure("Frame.TFrame", borderwidth=20, relief="solid")  # Cor de fundo padrão para frames
 
 # === CONTAINER PRINCIPAL ===
 container_principal = tk2.Frame(janela_principal)
 container_principal.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
 # Notebook esquerdo: Entrada e Wikipedia
-texto_notebook = tk2.Notebook(container_principal)
-texto_notebook.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
+texto_container = tk2.Frame(container_principal)
+texto_container.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
+
+texto_notebook = tk2.Notebook(texto_container)
+texto_notebook.pack(fill=tk.BOTH, expand=True)
 
 # Menu central para botões
 menu_central = tk2.Frame(container_principal)
@@ -822,6 +930,7 @@ def atualizar_estado_checkbuttons():
         mc_check_types.config(state='disabled')
         mc_rd_portugues.pack_forget()
         mc_rd_ingles.pack_forget()
+        mc_rd_personalizadas.pack_forget()
         try:
             spacy_frame_opcoes.pack_forget()
         except NameError:
@@ -843,11 +952,37 @@ def atualizar_visibilidade_idioma():
         mc_check_types.pack_forget()
         mc_rd_portugues.pack(anchor='w', padx=20, pady=2)
         mc_rd_ingles.pack(anchor='w', padx=20, pady=2)
+        mc_rd_personalizadas.pack(anchor='w', padx=20, pady=2)
         mc_check_types.pack(anchor='w', padx=10, pady=5)
     else:
         mc_rd_portugues.pack_forget()
         mc_rd_ingles.pack_forget()
+        mc_rd_personalizadas.pack_forget()
 
+def janela_stopwords_personalizadas():
+    def ao_fechar_stopwords():
+        """Callback para fechar a janela de stopwords personalizadas"""
+        conteudo = js_text.get("1.0", "end").strip()
+        if conteudo:
+            idioma_stopwords.set("personalizadas")
+        else:
+            idioma_stopwords.set(False)
+        janela_stopwords.destroy()
+
+    """Abre uma janela para inclusão de stopwords personalizadas"""
+    janela_stopwords = tk.Toplevel(janela_principal)
+    janela_stopwords.title("Incluir Stopwords Personalizadas")
+    janela_stopwords.geometry("400x300")
+    js_etq = tk2.Label(janela_stopwords, text="Digite suas stopwords personalizadas separadas por \nvírgula, espaço ou nova linha:", justify="center")
+    js_etq.pack(pady=10, padx=10)
+    js_btn_arquivo = tk2.Button(janela_stopwords, text="Carregar de arquivo", command=lambda: ferramentas_nltk.carregar_stopwords_personalizadas_arquivo(js_text, janela_stopwords))
+    js_btn_arquivo.pack(pady=5)
+    js_text = tk.Text(janela_stopwords, wrap=tk.WORD)
+    js_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+    js_barra_rlg = tk.Scrollbar(js_text, command=js_text.yview, width=15)
+    js_barra_rlg.pack(side=tk.RIGHT, fill=tk.Y)
+    js_text.config(yscrollcommand=js_barra_rlg.set)
+    janela_stopwords.protocol("WM_DELETE_WINDOW", ao_fechar_stopwords)
 
 def verificar_disponibilidade_frases():
     """Verifica se tokenizar em frases pode ser selecionado"""
@@ -885,6 +1020,7 @@ Dica(mc_check_stopwords, "Stopwords são palavras de alta frequência sem muito 
 
 mc_rd_portugues = tk2.Radiobutton(mc_frame_tokenizacao, text="Do português", variable=idioma_stopwords, value='portuguese')
 mc_rd_ingles = tk2.Radiobutton(mc_frame_tokenizacao, text="Do inglês", variable=idioma_stopwords, value='english')
+mc_rd_personalizadas = tk2.Radiobutton(mc_frame_tokenizacao, text="Personalizadas", variable=idioma_stopwords, value='personalizadas', command=janela_stopwords_personalizadas)
 
 mc_check_types = tk2.Checkbutton(mc_frame_tokenizacao, text="Tokenizar types", variable=tokenizar_types)
 Dica(mc_check_types, "Type é uma forma lexical distinta (cada palavra única)")
@@ -895,7 +1031,7 @@ mc_btn_tokenizar.pack(pady=10)
 Dica(mc_btn_tokenizar, "Tokenizar é transformar um texto contínuo em partes manipuláveis")
 
 # === NOTEBOOK DE RESULTADOS (NLTK e spaCy) ===
-pln_container = tk2.Frame(container_principal)
+pln_container = tk2.Frame(container_principal, style="Frame.TFrame")
 pln_container.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(5, 0))
 
 pln_notebook = tk2.Notebook(pln_container)
@@ -919,8 +1055,8 @@ tab_nltk = tk2.Frame(pln_notebook)
 nltk_etq_titulo = tk2.Label(tab_nltk, text="Processamento com NLTK")
 nltk_etq_titulo.pack(padx=5, pady=5)
 nltk_text = tk.Text(tab_nltk, state='disabled', takefocus=False)
-configurar_foco_tab(nltk_text)
 nltk_text.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+brlg_y(nltk_text)
 nltk_etq_total = tk2.Label(tab_nltk, text="")
 
 # Aba spaCy
@@ -943,8 +1079,8 @@ spacy_btn_processar = tk2.Button(spacy_frame_opcoes, text="Processar", state='di
 spacy_btn_processar.pack(side=tk.LEFT, padx=5)
 
 spacy_text = tk.Text(tab_spacy, state='disabled', tabs="90p", takefocus=False)
-configurar_foco_tab(spacy_text)
-spacy_text.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+spacy_text.pack(fill=tk.BOTH, expand=False, padx=5, pady=5)
+brlg_x_y(spacy_text)
 spacy_etq_total = tk2.Label(tab_spacy, text="")
 
 pln_notebook.add(tab_nltk, text="NLTK")
@@ -1048,24 +1184,44 @@ def atualizar_dica_salvar(event=None):
         dica_salvar.texto = "Salvar texto em .txt, .csv ou .json"
 
 
+def alternar_modo_noturno(event=None):
+    """Alterna entre modo claro e escuro"""
+    global janela_principal, estilo
+    if modo_noturno.cget("text") == "☽":
+        # Mudar para modo escuro
+        janela_principal.style.theme_use("darkly")
+        estilo.configure(".", font=("", 15))
+        modo_noturno.config(text="☀")
+    else:
+        # Mudar para modo claro
+        janela_principal.style.theme_use("cosmo")
+        modo_noturno.config(text="☽")
+        
 # Frame de botões para salvar resultados
 pln_frame_botoes = tk2.Frame(pln_container)
-pln_frame_botoes.pack(anchor='center', pady=5)
+pln_frame_botoes.pack(side="bottom", pady=5, fill="x")
+
+# Modo noturno
+modo_noturno = tk2.Label(pln_frame_botoes, text="☽", font=('', 30), cursor="hand2")
+modo_noturno.pack(side="right")
+dicar_modo_noturno = Dica(modo_noturno, "Alternar entre modo claro e escuro")
+modo_noturno.bind("<Button-1>", alternar_modo_noturno)
+
 pln_btn_salvar = tk2.Button(pln_frame_botoes, text="Salvar", command=salvar_resultado)
-pln_btn_salvar.pack(side=tk.LEFT, padx=10, pady=5)
+pln_btn_salvar.pack(anchor="center", padx=10, pady=5)
 dica_salvar = Dica(pln_btn_salvar, "Salvar texto em .txt")
+
+
 
 # Vincula evento de troca de aba para atualizar a dica
 pln_notebook.bind("<<NotebookTabChanged>>", atualizar_dica_salvar)
 
 # === ABA ENTRADA ===
-frame_texto = tk2.Frame(texto_notebook)
-texto_etq_instrucao = tk2.Label(frame_texto, text="Insira o texto ou importe um txt:")
-texto_text = tk.Text(frame_texto)
-configurar_foco_tab(texto_text)
-
-texto_frame_botoes = tk2.Frame(frame_texto)
-texto_etq_contador = tk2.Label(frame_texto, text="Caracteres: 0")
+tab_texto = tk2.Frame(texto_notebook)
+texto_etq_instrucao = tk2.Label(tab_texto, text="Insira o texto ou importe um txt:")
+texto_text = tk.Text(tab_texto, wrap=tk.WORD)
+texto_frame_botoes = tk2.Frame(texto_container)
+texto_etq_contador = tk2.Label(texto_container, text="Caracteres: 0")
 
 
 def limpar_texto():
@@ -1183,18 +1339,27 @@ texto_btn_limpar = tk2.Button(texto_frame_botoes, text="Limpar Texto", command=l
 texto_btn_limitar = tk2.Button(texto_frame_botoes, text="Limitar Caracteres", command=definir_limites_caracteres)
 
 # === ABA WIKIPEDIA ===
-frame_wiki = tk2.Frame(texto_notebook)
-wk_etq_busca = tk2.Label(frame_wiki, text="Digite o título da página da Wikipedia:", justify="center")
-wk_ent_busca = tk2.Entry(frame_wiki, width=30)
+tab_wiki = tk2.Frame(texto_notebook)
+
+wk_psq_frame = tk2.Frame(tab_wiki)
+wk_psq_frame.pack(fill=tk.X, padx=5, pady=5)
+
+wk_etq_busca = tk2.Label(wk_psq_frame, text="Digite o título da página da Wikipedia:", justify="center")
+wk_ent_busca = tk2.Entry(wk_psq_frame, width=30)
 wk_ent_busca.bind("<Return>", lambda event: wk_buscar())
-wk_btn_buscar = tk2.Button(frame_wiki, text="Buscar", command=wk_buscar)
+wk_btn_buscar = tk2.Button(wk_psq_frame, text="Buscar", command=wk_buscar)
 wk_etq_busca.pack(padx=5, pady=(5, 2))
 wk_ent_busca.pack(padx=5, pady=2)
 wk_btn_buscar.pack(padx=5, pady=2)
 Dica(wk_btn_buscar, "Certifique-se de incluir inicial maiúscula e acentuação correta.")
 
 # Sub-notebook para Resumo e Conteúdo
-wiki_sub_notebook = tk2.Notebook(frame_wiki)
+
+wk_rdp_fonte = tk2.Frame(tab_wiki)
+wk_rdp_fonte.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=(2, 5))
+wk_rdp_contador = tk2.Frame(tab_wiki)
+wk_rdp_contador.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=(2, 5))
+wiki_sub_notebook = tk2.Notebook(tab_wiki)
 wiki_sub_notebook.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
 
 # Aba Resumo
@@ -1209,10 +1374,10 @@ wk_btn_limitar_resumo.pack(side=tk.RIGHT, padx=2)
 wk_btn_limpar_resumo.pack(side=tk.RIGHT, padx=2)
 resumo_header.pack(fill=tk.X, padx=5, pady=(5, 2))
 
-wk_text_resumo = tk.Text(tab_resumo, state='disabled', takefocus=False)
-configurar_foco_tab(wk_text_resumo)
+wk_text_resumo = tk.Text(tab_resumo, state='disabled', takefocus=False, font=("", 20))
 wk_text_resumo.pack(fill=tk.BOTH, expand=True, padx=5, pady=2)
-wk_etq_contador_resumo = tk2.Label(tab_resumo, text="Caracteres: 0")
+brlg_y(wk_text_resumo)
+wk_etq_contador = tk2.Label(wk_rdp_contador, text="Caracteres: 0")
 
 # Aba Conteúdo
 tab_conteudo = tk2.Frame(wiki_sub_notebook)
@@ -1226,32 +1391,42 @@ wk_btn_limitar_conteudo.pack(side=tk.RIGHT, padx=2)
 wk_btn_limpar_conteudo.pack(side=tk.RIGHT, padx=2)
 conteudo_header.pack(fill=tk.X, padx=5, pady=(5, 2))
 
-wk_text_conteudo = tk.Text(tab_conteudo, state='disabled', takefocus=False)
-configurar_foco_tab(wk_text_conteudo)
+wk_text_conteudo = tk.Text(tab_conteudo, state='disabled', takefocus=False, font=("", 20))
 wk_text_conteudo.pack(fill=tk.BOTH, expand=True, padx=5, pady=2)
-wk_etq_contador_conteudo = tk2.Label(tab_conteudo, text="Caracteres: 0")
+brlg_y(wk_text_conteudo)
 
 wiki_sub_notebook.add(tab_resumo, text="Resumo")
 wiki_sub_notebook.add(tab_conteudo, text="Conteúdo")
 
-wiki_sub_notebook.bind("<<NotebookTabChanged>>", lambda e: ocultar_etqs_sentimento())
+wiki_sub_notebook.bind(
+    "<<NotebookTabChanged>>",
+    lambda event: wiki_sub_notebook.after_idle(atualizar_contador_wk)
+)
+wiki_sub_notebook.bind(
+    "<Expose>",
+    lambda event: wiki_sub_notebook.after_idle(atualizar_contador_wk)
+)
+
 
 # Fonte da Wikipedia
-wk_etq_fonte = tk2.Label(frame_wiki, text="Fonte:")
-wk_ent_fonte = tk2.Entry(frame_wiki, width=50, state='readonly', takefocus=False)
+wk_etq_fonte = tk2.Label(wk_rdp_fonte, text="Fonte:")
+wk_ent_fonte = tk2.Entry(wk_rdp_fonte, state='readonly', takefocus=False)
 wk_etq_fonte.pack(side=tk.LEFT, pady=(5, 2))
-wk_ent_fonte.pack(side=tk.LEFT, padx=5, pady=2)
+wk_ent_fonte.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5, pady=2)
 
 # Adiciona abas ao notebook principal
-texto_notebook.add(frame_texto, text="Entrada")
-texto_notebook.add(frame_wiki, text="Wikipedia")
+texto_notebook.add(tab_texto, text="Entrada")
+texto_notebook.add(tab_wiki, text="Wikipedia")
 
 # Layout da aba Entrada
-texto_etq_instrucao.pack(padx=5, pady=5)
-texto_text.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
-texto_frame_botoes.pack(pady=5)
+texto_frame_botoes.pack(side=tk.BOTTOM, pady=5)
 texto_btn_limpar.pack(side=tk.LEFT, padx=5)
 texto_btn_limitar.pack(side=tk.LEFT, padx=5)
+texto_etq_contador.pack(side=tk.BOTTOM, padx=5, pady=2)
+texto_etq_instrucao.pack(padx=5, pady=5)
+texto_text.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
+brlg_y(texto_text)
+
 
 # Vincula eventos de atualização
 texto_text.bind("<KeyRelease>", atualizar_contador_texto)
@@ -1263,5 +1438,25 @@ wiki_sub_notebook.bind("<<NotebookTabChanged>>", atualizar_estado_rd_frases)
 
 # Equaliza larguras após a janela ser renderizada
 janela_principal.after(100, equalizar_larguras)
+
+
+nomes = {
+    id(obj): nome
+    for nome, obj in globals().copy().items()
+    if isinstance(obj, tk.Widget)
+}
+
+def listar_foco():
+    widget = janela_principal
+    vistos = {str(widget)}
+
+    while True:
+        widget = widget.tk_focusNext()
+        if widget is None or str(widget) in vistos:
+            break
+        vistos.add(str(widget))
+        print(nomes.get(id(widget), str(widget)), widget.winfo_class())
+
+janela_principal.after(500, listar_foco)
 
 janela_principal.mainloop()
