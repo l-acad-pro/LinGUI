@@ -42,6 +42,10 @@ def criar_config_padrao():
         'modelo': ''
     }
     
+    config['Interface'] = {
+        'idioma': 'pt'
+    }
+
     return config
 
 
@@ -54,6 +58,7 @@ def carregar_configuracoes():
         - wiki_user_agent: Agente de usuário da Wikipedia
         - wiki_idioma: Idioma da Wikipedia
         - spacy_modelo: Modelo spaCy selecionado
+        - idioma_interface: Idioma da interface ('pt', 'en', 'fr', 'es' ou None)
     """
     config = configparser.ConfigParser()
     caminho = obter_caminho_config()
@@ -62,7 +67,8 @@ def carregar_configuracoes():
         return {
             'wiki_user_agent': '',
             'wiki_idioma': 'pt',
-            'spacy_modelo': ''
+            'spacy_modelo': '',
+            'idioma_interface': None
         }
     
     try:
@@ -71,18 +77,20 @@ def carregar_configuracoes():
         return {
             'wiki_user_agent': config.get('Wikipedia', 'user_agent', fallback=''),
             'wiki_idioma': config.get('Wikipedia', 'idioma', fallback='pt'),
-            'spacy_modelo': config.get('SpaCy', 'modelo', fallback='')
+            'spacy_modelo': config.get('SpaCy', 'modelo', fallback=''),
+            'idioma_interface': config.get('Interface', 'idioma', fallback='pt')
         }
     except Exception as e:
         print(f"Erro ao carregar configurações: {e}")
         return {
             'wiki_user_agent': '',
             'wiki_idioma': 'pt',
-            'spacy_modelo': ''
+            'spacy_modelo': '',
+            'idioma_interface': 'pt'
         }
 
 
-def salvar_configuracoes(wiki_user_agent=None, wiki_idioma=None, spacy_modelo=None):
+def salvar_configuracoes(wiki_user_agent=None, wiki_idioma=None, spacy_modelo=None, idioma_interface=None):
     """
     Salva as configurações no arquivo config.ini.
     Apenas atualiza os valores fornecidos (não-None).
@@ -91,6 +99,7 @@ def salvar_configuracoes(wiki_user_agent=None, wiki_idioma=None, spacy_modelo=No
         wiki_user_agent: Agente de usuário para Wikipedia API
         wiki_idioma: Idioma da Wikipedia ('pt' ou 'en')
         spacy_modelo: Nome do modelo spaCy selecionado
+        idioma_interface: Idioma da interface ('pt', 'en', 'fr' ou 'es')
         
     Returns:
         True se salvou com sucesso, False caso contrário
@@ -108,6 +117,8 @@ def salvar_configuracoes(wiki_user_agent=None, wiki_idioma=None, spacy_modelo=No
         config['Wikipedia'] = {}
     if 'SpaCy' not in config:
         config['SpaCy'] = {}
+    if 'Interface' not in config:
+        config['Interface'] = {}
     
     # Atualiza apenas os valores fornecidos
     if wiki_user_agent is not None:
@@ -118,6 +129,9 @@ def salvar_configuracoes(wiki_user_agent=None, wiki_idioma=None, spacy_modelo=No
     
     if spacy_modelo is not None:
         config['SpaCy']['modelo'] = spacy_modelo
+
+    if idioma_interface is not None:
+        config['Interface']['idioma'] = idioma_interface
     
     try:
         with open(caminho, 'w', encoding='utf-8') as f:

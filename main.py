@@ -4,8 +4,6 @@ Aplicação GUI para tokenização, lematização, etiquetagem POS e análise de
 Utiliza NLTK e spaCy para processamento de texto em português e inglês.
 """
 
-from turtle import st
-
 import wikipediaapi
 import re
 from tkinter import messagebox, filedialog, simpledialog
@@ -35,13 +33,368 @@ limite_inicio = None
 limite_fim = None
 texto_original = None
 
-# Controle do tamanho de exibiçã
+# Idioma dos menus: pt (português brasileiro), en, fr ou es.
+idioma = None
+
+TEXTOS_MENU = {
+    "pt": {
+        "arquivo": "Arquivo",
+        "abrir_arquivo": "Abrir Arquivo",
+        "sair": "Sair",
+        "corpora": "Corpora",
+        "selecionar_corpus": "Selecionar Corpus do NLTK",
+        "configuracoes": "Configurações",
+        "configurar_wikipedia": "Configurar API da Wikipedia",
+        "selecionar_modelo_spacy": "Selecionar Modelo SpaCy",
+        "tamanho_texto": "Configurar tamanho do texto de exibição",
+        "alterar_idioma": "Alterar idioma",
+        "ajuda": "Ajuda",
+        "etiquetas_pos": "Etiquetas morfossintáticas (POS tags)",
+        "sobre": "Sobre",
+    },
+    "en": {
+        "arquivo": "File",
+        "abrir_arquivo": "Open File",
+        "sair": "Exit",
+        "corpora": "Corpora",
+        "selecionar_corpus": "Select NLTK Corpus",
+        "configuracoes": "Settings",
+        "configurar_wikipedia": "Configure Wikipedia API",
+        "selecionar_modelo_spacy": "Select spaCy Model",
+        "tamanho_texto": "Configure display text size",
+        "alterar_idioma": "Change language",
+        "ajuda": "Help",
+        "etiquetas_pos": "Morphosyntactic Tags (POS tags)",
+        "sobre": "About",
+    },
+    "fr": {
+        "arquivo": "Fichier",
+        "abrir_arquivo": "Ouvrir un fichier",
+        "sair": "Quitter",
+        "corpora": "Corpus",
+        "selecionar_corpus": "Sélectionner un corpus NLTK",
+        "configuracoes": "Paramètres",
+        "configurar_wikipedia": "Configurer l’API Wikipédia",
+        "selecionar_modelo_spacy": "Sélectionner un modèle spaCy",
+        "tamanho_texto": "Configurer la taille du texte affiché",
+        "alterar_idioma": "Changer de langue",
+        "ajuda": "Aide",
+        "etiquetas_pos": "Étiquettes morphosyntaxiques (étiquettes POS)",
+        "sobre": "À propos",
+    },
+    "es": {
+        "arquivo": "Archivo",
+        "abrir_arquivo": "Abrir archivo",
+        "sair": "Salir",
+        "corpora": "Corpus",
+        "selecionar_corpus": "Seleccionar corpus de NLTK",
+        "configuracoes": "Configuración",
+        "configurar_wikipedia": "Configurar API de Wikipedia",
+        "selecionar_modelo_spacy": "Seleccionar modelo de spaCy",
+        "tamanho_texto": "Configurar tamaño del texto mostrado",
+        "alterar_idioma": "Cambiar idioma",
+        "ajuda": "Ayuda",
+        "etiquetas_pos": "Etiquetas morfosintácticas (etiquetas POS)",
+        "sobre": "Acerca de",
+    },
+}
+
+TEXTOS_POS_MODAL = {
+    "pt": {
+        "titulo_janela": "Etiquetas Morfossintáticas (POS Tags)",
+        "titulo": "POS Tags Universais do spaCy",
+        "descricao": "Etiquetas utilizadas para classificação morfossintática dos tokens:",
+        "exemplo": "Exemplo:",
+        "fechar": "Fechar",
+        "tags": [
+            ("Adjetivo", "Palavras que qualificam ou modificam substantivos."),
+            ("Advérbio", "Palavras que modificam verbos, adjetivos ou outros advérbios."),
+            ("Adposição (Preposição)", "Palavras que estabelecem relações entre termos."),
+            ("Verbo Auxiliar", "Verbos que auxiliam outros verbos na formação de tempos compostos."),
+            ("Conjunção Coordenativa", "Palavras que conectam elementos de mesma função sintática."),
+            ("Determinante", "Palavras que determinam ou especificam substantivos."),
+            ("Interjeição", "Palavras que expressam emoções ou reações."),
+            ("Substantivo", "Palavras que nomeiam seres, objetos, lugares ou conceitos."),
+            ("Numeral", "Palavras que indicam quantidade ou ordem."),
+            ("Partícula", "Palavras funcionais que não se encaixam em outras categorias."),
+            ("Pronome", "Palavras que substituem ou acompanham substantivos."),
+            ("Nome Próprio", "Nomes que designam entidades específicas."),
+            ("Pontuação", "Sinais de pontuação."),
+            ("Conjunção Subordinativa", "Palavras que introduzem orações subordinadas."),
+            ("Símbolo", "Símbolos não alfabéticos."),
+            ("Verbo", "Palavras que expressam ações, estados ou processos."),
+            ("Outro", "Palavras que não se encaixam nas categorias acima."),
+            ("Espaço", "Espaços em branco (geralmente filtrados na tokenização)."),
+        ],
+    },
+    "en": {
+        "titulo_janela": "Morphosyntactic Tags (POS Tags)",
+        "titulo": "spaCy Universal POS Tags",
+        "descricao": "Tags used for the morphosyntactic classification of tokens:",
+        "exemplo": "Example:",
+        "fechar": "Close",
+        "tags": [
+            ("Adjective", "Words that qualify or modify nouns."),
+            ("Adverb", "Words that modify verbs, adjectives, or other adverbs."),
+            ("Adposition", "Words that express relationships between terms."),
+            ("Auxiliary Verb", "Verbs that help other verbs form compound tenses."),
+            ("Coordinating Conjunction", "Words that connect elements with the same syntactic function."),
+            ("Determiner", "Words that determine or specify nouns."),
+            ("Interjection", "Words that express emotions or reactions."),
+            ("Noun", "Words that name people, objects, places, or concepts."),
+            ("Numeral", "Words that indicate quantity or order."),
+            ("Particle", "Function words that do not fit into other categories."),
+            ("Pronoun", "Words that replace or accompany nouns."),
+            ("Proper Noun", "Names that identify specific entities."),
+            ("Punctuation", "Punctuation marks."),
+            ("Subordinating Conjunction", "Words that introduce subordinate clauses."),
+            ("Symbol", "Non-alphabetic symbols."),
+            ("Verb", "Words that express actions, states, or processes."),
+            ("Other", "Words that do not fit into the categories above."),
+            ("Space", "Whitespace (usually filtered during tokenization)."),
+        ],
+    },
+    "fr": {
+        "titulo_janela": "Étiquettes morphosyntaxiques (POS Tags)",
+        "titulo": "Étiquettes POS universelles de spaCy",
+        "descricao": "Étiquettes utilisées pour la classification morphosyntaxique des tokens :",
+        "exemplo": "Exemple :",
+        "fechar": "Fermer",
+        "tags": [
+            ("Adjectif", "Mots qui qualifient ou modifient les noms."),
+            ("Adverbe", "Mots qui modifient les verbes, les adjectifs ou d’autres adverbes."),
+            ("Adposition", "Mots qui établissent des relations entre les termes."),
+            ("Verbe auxiliaire", "Verbes qui aident d’autres verbes à former des temps composés."),
+            ("Conjonction de coordination", "Mots qui relient des éléments de même fonction syntaxique."),
+            ("Déterminant", "Mots qui déterminent ou précisent les noms."),
+            ("Interjection", "Mots qui expriment des émotions ou des réactions."),
+            ("Nom", "Mots qui désignent des êtres, des objets, des lieux ou des concepts."),
+            ("Numéral", "Mots qui indiquent une quantité ou un ordre."),
+            ("Particule", "Mots fonctionnels qui ne relèvent pas des autres catégories."),
+            ("Pronom", "Mots qui remplacent ou accompagnent les noms."),
+            ("Nom propre", "Noms qui désignent des entités spécifiques."),
+            ("Ponctuation", "Signes de ponctuation."),
+            ("Conjonction de subordination", "Mots qui introduisent des propositions subordonnées."),
+            ("Symbole", "Symboles non alphabétiques."),
+            ("Verbe", "Mots qui expriment des actions, des états ou des processus."),
+            ("Autre", "Mots qui ne correspondent pas aux catégories ci-dessus."),
+            ("Espace", "Espaces blancs (généralement filtrés lors de la tokenisation)."),
+        ],
+    },
+    "es": {
+        "titulo_janela": "Etiquetas morfosintácticas (POS Tags)",
+        "titulo": "Etiquetas POS universales de spaCy",
+        "descricao": "Etiquetas utilizadas para la clasificación morfosintáctica de los tokens:",
+        "exemplo": "Ejemplo:",
+        "fechar": "Cerrar",
+        "tags": [
+            ("Adjetivo", "Palabras que califican o modifican sustantivos."),
+            ("Adverbio", "Palabras que modifican verbos, adjetivos u otros adverbios."),
+            ("Adposición", "Palabras que establecen relaciones entre términos."),
+            ("Verbo auxiliar", "Verbos que ayudan a otros verbos a formar tiempos compuestos."),
+            ("Conjunción coordinante", "Palabras que conectan elementos con la misma función sintáctica."),
+            ("Determinante", "Palabras que determinan o especifican sustantivos."),
+            ("Interjección", "Palabras que expresan emociones o reacciones."),
+            ("Sustantivo", "Palabras que nombran seres, objetos, lugares o conceptos."),
+            ("Numeral", "Palabras que indican cantidad u orden."),
+            ("Partícula", "Palabras funcionales que no encajan en otras categorías."),
+            ("Pronombre", "Palabras que sustituyen o acompañan a los sustantivos."),
+            ("Nombre propio", "Nombres que designan entidades específicas."),
+            ("Puntuación", "Signos de puntuación."),
+            ("Conjunción subordinante", "Palabras que introducen oraciones subordinadas."),
+            ("Símbolo", "Símbolos no alfabéticos."),
+            ("Verbo", "Palabras que expresan acciones, estados o procesos."),
+            ("Otro", "Palabras que no encajan en las categorías anteriores."),
+            ("Espacio", "Espacios en blanco (generalmente filtrados durante la tokenización)."),
+        ],
+    },
+}
+
+POS_TAGS = [
+    ("ADJ", "Adjective"),
+    ("ADV", "Adverb"),
+    ("ADP", "Adposition"),
+    ("AUX", "Auxiliary Verb"),
+    ("CCONJ", "Coordinating Conjunction"),
+    ("DET", "Determiner"),
+    ("INTJ", "Interjection"),
+    ("NOUN", "Noun"),
+    ("NUM", "Numeral"),
+    ("PART", "Particle"),
+    ("PRON", "Pronoun"),
+    ("PROPN", "Proper Noun"),
+    ("PUNCT", "Punctuation"),
+    ("SCONJ", "Subordinating Conjunction"),
+    ("SYM", "Symbol"),
+    ("VERB", "Verb"),
+    ("X", "Other"),
+    ("SPACE", "Space"),
+]
+
+EXEMPLOS_POS = {
+    "pt": {
+        "ADJ": "bonito, grande, feliz",
+        "ADV": "rapidamente, muito, aqui",
+        "ADP": "de, para, com, em",
+        "AUX": "ter, haver, ser, estar",
+        "CCONJ": "e, ou, mas, porém",
+        "DET": "o, a, um, este, meu",
+        "INTJ": "ah, oh, ufa, oba",
+        "NOUN": "casa, pessoa, amor",
+        "NUM": "um, dois, primeiro",
+        "PART": "não (em alguns contextos)",
+        "PRON": "ele, ela, isso, quem",
+        "PROPN": "João, São Paulo, Google",
+        "PUNCT": "., !, ?, ;, :",
+        "SCONJ": "que, se, quando, porque",
+        "SYM": "$, %, @, +",
+        "VERB": "correr, ser, pensar",
+        "X": "palavras estrangeiras, erros de digitação",
+    },
+    "en": {
+        "ADJ": "beautiful, big, happy",
+        "ADV": "quickly, very, here",
+        "ADP": "of, to, with, in",
+        "AUX": "have, be, will, would",
+        "CCONJ": "and, or, but, yet",
+        "DET": "the, a, this, my",
+        "INTJ": "oh, wow, oops, hey",
+        "NOUN": "house, person, love",
+        "NUM": "one, two, first",
+        "PART": "not, 's, n't",
+        "PRON": "he, she, it, who",
+        "PROPN": "John, New York, Google",
+        "PUNCT": "., !, ?, ;, :",
+        "SCONJ": "that, if, when, because",
+        "SYM": "$, %, @, +",
+        "VERB": "run, be, think",
+        "X": "foreign words, typos",
+    },
+    "fr": {
+        "ADJ": "beau, grand, heureux",
+        "ADV": "rapidement, très, ici",
+        "ADP": "de, à, avec, dans",
+        "AUX": "ai, est, était, ont",
+        "CCONJ": "et, ou, mais, pourtant",
+        "DET": "le, la, un, cette, mon",
+        "INTJ": "ah, oh, ouf, bravo",
+        "NOUN": "maison, personne, amour",
+        "NUM": "un, deux, premier",
+        "PART": "ne, pas, -ci",
+        "PRON": "il, elle, cela, qui",
+        "PROPN": "Marie, Paris, Google",
+        "PUNCT": "., !, ?, ;, :",
+        "SCONJ": "que, si, quand, parce que",
+        "SYM": "$, %, @, +",
+        "VERB": "courir, être, penser",
+        "X": "mot étranger, faute de frappe",
+    },
+    "es": {
+        "ADJ": "bonito, grande, feliz",
+        "ADV": "rápidamente, muy, aquí",
+        "ADP": "de, a, con, en",
+        "AUX": "he, has, es, había",
+        "CCONJ": "y, o, pero, sin embargo",
+        "DET": "el, la, un, este, mi",
+        "INTJ": "ah, oh, uf, bravo",
+        "NOUN": "casa, persona, amor",
+        "NUM": "uno, dos, primero",
+        "PART": "no, se, -mente",
+        "PRON": "él, ella, eso, quién",
+        "PROPN": "Juan, Madrid, Google",
+        "PUNCT": "., !, ?, ;, :",
+        "SCONJ": "que, si, cuando, porque",
+        "SYM": "$, %, @, +",
+        "VERB": "correr, ser, pensar",
+        "X": "palabra extranjera, error tipográfico",
+    },
+}
+
+
+def texto_menu(chave):
+    return TEXTOS_MENU.get(idioma, TEXTOS_MENU["pt"])[chave]
+
+def alterar_idioma():
+    """Abre o modal para selecionar o idioma dos menus."""
+    sel_idioma = tk.Toplevel(janela_principal)
+    sel_idioma.title("Selecionar Idioma")
+    sel_idioma.geometry("300x200")
+    sel_idioma.transient(janela_principal)
+    sel_idioma.grab_set()
+
+    lbl_idioma = tk2.Label(sel_idioma, text="Selecione o idioma dos menus:", font=("Open Sans", 12))
+    lbl_idioma.pack(pady=20)
+
+    idiomas_disponiveis = {
+        "pt": "Português (Brasil)",
+        "en": "English",
+        "fr": "Français",
+        "es": "Español",
+    }
+    cmb_idioma = tk2.Combobox(
+        sel_idioma,
+        values=list(idiomas_disponiveis.values()),
+        state="readonly",
+        font=("Open Sans", 12),
+    )
+    cmb_idioma.set(idiomas_disponiveis.get(idioma, idiomas_disponiveis["pt"]))
+    cmb_idioma.pack(pady=10)
+
+    def fechar_modal():
+        if idioma is None:
+            messagebox.showwarning(
+                "Seleção necessária",
+                "Escolha o idioma da interface para continuar.",
+                parent=sel_idioma,
+            )
+        else:
+            sel_idioma.destroy()
+
+    sel_idioma.protocol("WM_DELETE_WINDOW", fechar_modal)
+
+    def aplicar_selecao():
+        idioma_selecionado = next(
+            (codigo for codigo, nome in idiomas_disponiveis.items()
+             if nome == cmb_idioma.get()),
+            None,
+        )
+        if idioma_selecionado is None:
+            messagebox.showwarning(
+                "Seleção necessária",
+                "Selecione um idioma antes de aplicar.",
+                parent=sel_idioma,
+            )
+            return
+
+        global idioma
+        idioma = idioma_selecionado
+        configuracoes_salvas = configuracao.salvar_configuracoes(
+            idioma_interface=idioma
+        )
+        atualizar_menus()
+        sel_idioma.destroy()
+
+        if not configuracoes_salvas:
+            messagebox.showerror(
+                "Erro ao salvar",
+                "O idioma foi alterado nesta sessão, mas não foi possível salvar a preferência.",
+                parent=janela_principal,
+            )
+
+    btn_idioma = tk2.Button(
+        sel_idioma,
+        text="Aplicar",
+        command=aplicar_selecao
+    )
+    btn_idioma.pack(pady=10)
+
+# Controle do tamanho de exibição
 
 ctrl_tamanho = {
-    "Pequeno": 10,
+    "Pequeno": 12,
     "Médio": 16,
-    "Grande": 24,
-    "Muito Grande": 30,
+    "Grande": 20,
+    "Muito Grande": 24,
 }
 
 # Variáveis para controle do processamento spaCy
@@ -585,9 +938,12 @@ def carregar_texto_corpus(texto, corpus_nome, arquivo):
 
 
 def exibir_pos_tags():
-    """Exibe janela com todas as POS tags do spaCy e suas descrições em português"""
+    """Exibe as POS tags do spaCy no idioma selecionado."""
+    idioma_pos = idioma if idioma in TEXTOS_POS_MODAL else "pt"
+    textos = TEXTOS_POS_MODAL[idioma_pos]
+    exemplos = EXEMPLOS_POS[idioma_pos]
     janela_tags = tk.Toplevel(janela_principal)
-    janela_tags.title("Etiquetas Morfossintáticas (POS Tags)")
+    janela_tags.title(textos["titulo_janela"])
     
     # Calcula metade do tamanho da janela principal
     largura = janela_principal.winfo_width() // 2
@@ -610,11 +966,11 @@ def exibir_pos_tags():
     frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
     
     # Título
-    titulo = tk2.Label(frame, text="POS Tags Universais do spaCy", font=("Open Sans", 12, "bold"))
+    titulo = tk2.Label(frame, text=textos["titulo"], font=("Open Sans", 12, "bold"))
     titulo.pack(pady=(0, 10))
     
     # Descrição
-    descricao = tk2.Label(frame, text="Etiquetas utilizadas para classificação morfossintática dos tokens:", font=("Open Sans", 10))
+    descricao = tk2.Label(frame, text=textos["descricao"], font=("Open Sans", 10))
     descricao.pack(pady=(0, 10))
     
     # Frame com scrollbar
@@ -631,43 +987,25 @@ def exibir_pos_tags():
     # Configura tag para texto em negrito
     texto_tags.tag_configure("bold", font=("Open Sans", 10, "bold"))
     
-    # Lista de POS tags com descrições em português e inglês
-    # (tag, nome_pt, nome_en, descricao_pt, exemplo_pt, exemplo_en)
-    pos_tags_data = [
-        ("ADJ", "Adjetivo", "Adjective", "Palavras que qualificam ou modificam substantivos.", "bonito, grande, feliz", "beautiful, big, happy"),
-        ("ADV", "Advérbio", "Adverb", "Palavras que modificam verbos, adjetivos ou outros advérbios.", "rapidamente, muito, aqui", "quickly, very, here"),
-        ("ADP", "Adposição (Preposição)", "Adposition", "Palavras que estabelecem relações entre termos.", "de, para, com, em", "of, to, with, in"),
-        ("AUX", "Verbo Auxiliar", "Auxiliary Verb", "Verbos que auxiliam outros verbos na formação de tempos compostos.", "ter, haver, ser, estar", "have, be, will, would"),
-        ("CCONJ", "Conjunção Coordenativa", "Coordinating Conjunction", "Palavras que conectam elementos de mesma função sintática.", "e, ou, mas, porém", "and, or, but, yet"),
-        ("DET", "Determinante", "Determiner", "Palavras que determinam ou especificam substantivos.", "o, a, um, este, meu", "the, a, this, my"),
-        ("INTJ", "Interjeição", "Interjection", "Palavras que expressam emoções ou reações.", "ah, oh, ufa, oba", "oh, wow, oops, hey"),
-        ("NOUN", "Substantivo", "Noun", "Palavras que nomeiam seres, objetos, lugares ou conceitos.", "casa, pessoa, amor", "house, person, love"),
-        ("NUM", "Numeral", "Numeral", "Palavras que indicam quantidade ou ordem.", "um, dois, primeiro", "one, two, first"),
-        ("PART", "Partícula", "Particle", "Palavras funcionais que não se encaixam em outras categorias.", "não (em alguns contextos)", "not, 's, n't"),
-        ("PRON", "Pronome", "Pronoun", "Palavras que substituem ou acompanham substantivos.", "ele, ela, isso, quem", "he, she, it, who"),
-        ("PROPN", "Nome Próprio", "Proper Noun", "Nomes que designam entidades específicas.", "João, São Paulo, Google", "John, New York, Google"),
-        ("PUNCT", "Pontuação", "Punctuation", "Sinais de pontuação.", ". , ! ? ; :", ". , ! ? ; :"),
-        ("SCONJ", "Conjunção Subordinativa", "Subordinating Conjunction", "Palavras que introduzem orações subordinadas.", "que, se, quando, porque", "that, if, when, because"),
-        ("SYM", "Símbolo", "Symbol", "Símbolos não alfabéticos.", "$, %, @, +", "$, %, @, +"),
-        ("VERB", "Verbo", "Verb", "Palavras que expressam ações, estados ou processos.", "correr, ser, pensar", "run, be, think"),
-        ("X", "Outro", "Other", "Palavras que não se encaixam nas categorias acima.", "palavras estrangeiras", "foreign words, typos"),
-        ("SPACE", "Espaço", "Space", "Espaços em branco (geralmente filtrados na tokenização).", "", ""),
-    ]
-    
     # Insere as tags com formatação
-    for tag, nome_pt, nome_en, descricao_tag, exemplo_pt, exemplo_en in pos_tags_data:
+    for (tag, nome_en), (nome_tag, descricao_tag) in zip(
+        POS_TAGS, textos["tags"]
+    ):
         texto_tags.insert(tk.END, f"{tag}: ", "bold")
-        texto_tags.insert(tk.END, f"{nome_pt} ({nome_en})\n")
+        nome_exibido = nome_tag if idioma == "en" else f"{nome_tag} ({nome_en})"
+        texto_tags.insert(tk.END, f"{nome_exibido}\n")
         texto_tags.insert(tk.END, f"    {descricao_tag}\n")
-        if exemplo_pt:
-            texto_tags.insert(tk.END, f"    Exemplo (PT): {exemplo_pt}\n")
-            texto_tags.insert(tk.END, f"    Exemplo (EN): {exemplo_en}\n")
+        if tag in exemplos:
+            texto_tags.insert(
+                tk.END,
+                f"    {textos['exemplo']} {exemplos[tag]}\n",
+            )
         texto_tags.insert(tk.END, "\n")
     
     texto_tags.config(state='disabled')
     
     # Botão fechar
-    btn_fechar = tk2.Button(frame, text="Fechar", command=janela_tags.destroy)
+    btn_fechar = tk2.Button(frame, text=textos["fechar"], command=janela_tags.destroy)
     btn_fechar.pack(pady=10)
 
 
@@ -720,16 +1058,15 @@ except Exception:
     janela_principal = tk.Tk()
     messagebox.showinfo("Aviso", "O tema não pode ser carregado. Verifique se possui o pacote 'ttkbootstrap' instalado.\n\n Inicializando com o tkinter padrão")
 
-janela_principal.title("Ferramenta de Processamento de Linguagem Natural")
+janela_principal.title("LinGUI")
 estilo = tk2.Style(janela_principal)
 estilo.configure(".")
 
 utils.centralizar_janela_p(janela_principal, 0.8)
 
-
 def carregar_configuracoes_salvas():
     """Carrega as configurações salvas e aplica ao programa"""
-    global AGENTE_USUARIO, wiki_idioma, wiki
+    global AGENTE_USUARIO, wiki_idioma, wiki, idioma
     
     config = configuracao.carregar_configuracoes()
     
@@ -737,6 +1074,12 @@ def carregar_configuracoes_salvas():
         AGENTE_USUARIO = config['wiki_user_agent']
     if config['wiki_idioma']:
         wiki_idioma = config['wiki_idioma']
+    idioma_salvo = config.get('idioma_interface')
+    idioma = (
+        idioma_salvo
+        if idioma_salvo is None or idioma_salvo in TEXTOS_MENU
+        else "pt"
+    )
     
     if AGENTE_USUARIO and wiki_idioma:
         wiki = wikipediaapi.Wikipedia(language=wiki_idioma, user_agent=AGENTE_USUARIO)
@@ -859,30 +1202,47 @@ def modal_tamanho ():
 barra_menu = tk.Menu(janela_principal)
 janela_principal.config(menu=barra_menu)
 
+def atualizar_menus():
+    barra_menu.entryconfigure(0, label=texto_menu("arquivo"))
+    barra_menu.entryconfigure(1, label=texto_menu("corpora"))
+    barra_menu.entryconfigure(2, label=texto_menu("configuracoes"))
+    barra_menu.entryconfigure(3, label=texto_menu("ajuda"))
+
+    menu_arquivo.entryconfigure(0, label=texto_menu("abrir_arquivo"))
+    menu_arquivo.entryconfigure(2, label=texto_menu("sair"))
+    menu_corpora.entryconfigure(0, label=texto_menu("selecionar_corpus"))
+    menu_config.entryconfigure(0, label=texto_menu("configurar_wikipedia"))
+    menu_config.entryconfigure(1, label=texto_menu("selecionar_modelo_spacy"))
+    menu_config.entryconfigure(2, label=texto_menu("tamanho_texto"))
+    menu_config.entryconfigure(3, label=texto_menu("alterar_idioma"))
+    menu_ajuda.entryconfigure(0, label=texto_menu("etiquetas_pos"))
+    menu_ajuda.entryconfigure(1, label=texto_menu("sobre"))
+
 menu_arquivo = tk.Menu(barra_menu, tearoff=0)
-menu_arquivo.add_command(label="Abrir Arquivo", accelerator="Ctrl+O", command=abrir_arquivo)
+menu_arquivo.add_command(label=texto_menu("abrir_arquivo"), accelerator="Ctrl+O", command=abrir_arquivo)
 janela_principal.bind("<Control-o>", lambda event: abrir_arquivo())
 menu_arquivo.add_separator()
-menu_arquivo.add_command(label="Sair", accelerator="Alt+F4", command=fechar_programa)
-barra_menu.add_cascade(label="Arquivo", menu=menu_arquivo, underline=0)
+menu_arquivo.add_command(label=texto_menu("sair"), accelerator="Alt+F4", command=fechar_programa)
+barra_menu.add_cascade(label=texto_menu("arquivo"), menu=menu_arquivo, underline=0)
 
 menu_corpora = tk.Menu(barra_menu, tearoff=0)
-menu_corpora.add_command(label="Selecionar Corpus do NLTK", accelerator="Alt+C", command=lambda: ferramentas_nltk.janela_selecionar_corpora(janela_principal, carregar_texto_corpus))
+menu_corpora.add_command(label=texto_menu("selecionar_corpus"), accelerator="Alt+C", command=lambda: ferramentas_nltk.janela_selecionar_corpora(janela_principal, carregar_texto_corpus))
 janela_principal.bind("<Alt-c>", lambda event: ferramentas_nltk.janela_selecionar_corpora(janela_principal, carregar_texto_corpus))
-barra_menu.add_cascade(label="Corpora", menu=menu_corpora, underline=0)
+barra_menu.add_cascade(label=texto_menu("corpora"), menu=menu_corpora, underline=0)
 
 menu_config = tk.Menu(barra_menu, tearoff=0)
-menu_config.add_command(label="Configurar API da Wikipedia", command=lambda: configurar_wiki.janela_wkcfg(janela_principal, atualizar_config_wiki, AGENTE_USUARIO))
-menu_config.add_command(label="Selecionar Modelo SpaCy", command=lambda: selecionar_modelo_spacy.abrir_janela_selecionar_modelo(janela_principal))
-menu_config.add_command(label="Configurar tamanho do texto de exibição", command=modal_tamanho)
-barra_menu.add_cascade(label="Configurações", menu=menu_config, underline=1)
+menu_config.add_command(label=texto_menu("configurar_wikipedia"), command=lambda: configurar_wiki.janela_wkcfg(janela_principal, atualizar_config_wiki, AGENTE_USUARIO))
+menu_config.add_command(label=texto_menu("selecionar_modelo_spacy"), command=lambda: selecionar_modelo_spacy.abrir_janela_selecionar_modelo(janela_principal))
+menu_config.add_command(label=texto_menu("tamanho_texto"), command=modal_tamanho)
+barra_menu.add_cascade(label=texto_menu("configuracoes"), menu=menu_config, underline=1)
+menu_config.add_command(label=texto_menu("alterar_idioma"), command=alterar_idioma)
 
 menu_ajuda = tk.Menu(barra_menu, tearoff=0)
-menu_ajuda.add_command(label="Etiquetas morfossintáticas (POS tags)", accelerator="Alt+P", command=exibir_pos_tags)
+menu_ajuda.add_command(label=texto_menu("etiquetas_pos"), accelerator="Alt+P", command=exibir_pos_tags)
 janela_principal.bind("<Alt-p>", lambda event: exibir_pos_tags())
-menu_ajuda.add_command(label="Sobre", accelerator="F1", command=lambda: messagebox.showinfo("Sobre", "Software criado seguindo a filosofia de Software Livre do Robert Stallman."))
+menu_ajuda.add_command(label=texto_menu("sobre"), accelerator="F1", command=lambda: messagebox.showinfo(texto_menu("sobre"), "Software criado seguindo a filosofia de Software Livre do Robert Stallman."))
 janela_principal.bind("<F1>", lambda event: messagebox.showinfo("Sobre", "Software criado seguindo a filosofia de Software Livre do Robert Stallman."))
-barra_menu.add_cascade(label="Ajuda", menu=menu_ajuda, underline=1)
+barra_menu.add_cascade(label=texto_menu("ajuda"), menu=menu_ajuda, underline=1)
 
 estilo_frame = tk2.Style()
 estilo_frame.configure("Frame.TFrame", borderwidth=20, relief="solid")  # Cor de fundo padrão para frames
@@ -1190,7 +1550,7 @@ def alternar_modo_noturno(event=None):
     if modo_noturno.cget("text") == "☽":
         # Mudar para modo escuro
         janela_principal.style.theme_use("darkly")
-        estilo.configure(".", font=("", 15))
+        estilo.configure(".", font=("", 20))
         modo_noturno.config(text="☀")
     else:
         # Mudar para modo claro
@@ -1446,17 +1806,20 @@ nomes = {
     if isinstance(obj, tk.Widget)
 }
 
-def listar_foco():
-    widget = janela_principal
-    vistos = {str(widget)}
+# def listar_foco():
+#     widget = janela_principal
+#     vistos = {str(widget)}
 
-    while True:
-        widget = widget.tk_focusNext()
-        if widget is None or str(widget) in vistos:
-            break
-        vistos.add(str(widget))
-        print(nomes.get(id(widget), str(widget)), widget.winfo_class())
+#     while True:
+#         widget = widget.tk_focusNext()
+#         if widget is None or str(widget) in vistos:
+#             break
+#         vistos.add(str(widget))
+#         print(nomes.get(id(widget), str(widget)), widget.winfo_class())
 
-janela_principal.after(500, listar_foco)
+# janela_principal.after(500, listar_foco)
+
+if idioma is None:
+    janela_principal.after(0, alterar_idioma)
 
 janela_principal.mainloop()
