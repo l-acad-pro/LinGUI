@@ -17,7 +17,7 @@ Este trabalho se trata de um pré-requisito para a obtenção do título em Bach
 - Foi criado com Python na versão 3.12.8 isolado em um ambiente virtual usando `venv`
 - Bibliotecas padrão do Python: `tkinter`, `sys`, `os`, `subprocess`,`configparses`,`re`, `csv`, `json`
 - Bibliotecas externas: `nltk`, `spacy`, `ttkbootstrap`, `wikipedia-api`, `spacytextblob`
-- Modelos spaCy: `pt_core_news_sm`, `en_core_web_sm`
+- Modelos spaCy: `pt_core_news_sm`, `en_core_web_sm`, `fr_core_news_sm`, `es_core_news_sm`
 - Pacotes NLTK: `punkt`, `stopwords`, `machado`, `gutenberg`
 - Bibliotecas usadas fora do código: `pipreqs` e `pyinstaller`
 
@@ -29,6 +29,8 @@ pip install -r requirements.txt
 # Baixar modelos do spaCy (se necessário)
 python -m spacy download pt_core_news_sm
 python -m spacy download en_core_web_sm
+python -m spacy download fr_core_news_sm
+python -m spacy download es_core_news_sm
 ```
 
 ## Execução
@@ -49,10 +51,8 @@ PLN_LEA/
 ├─ main.py
 ├─ modulos/
 │  ├─ baixar_modelo_spacy.py
-│  ├─ configurar_wiki.py
 │  ├─ ferramentas_nltk.py
 │  ├─ ferramentas_spacy.py
-│  ├─ selecionar_modelo_spacy.py
 │  └─ utils.py
 └─ README.md
 ```

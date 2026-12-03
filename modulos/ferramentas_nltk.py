@@ -3,9 +3,11 @@ Ferramentas de Processamento de Linguagem Natural com NLTK.
 Funções para tokenização, remoção de stopwords e seleção de corpora.
 """
 
+import re
+
 import nltk
 from nltk.tokenize import word_tokenize, sent_tokenize
-from nltk.corpus import gutenberg, machado
+from nltk.corpus import europarl_raw, gutenberg, machado, udhr2
 import tkinter as tk
 import tkinter.ttk as tk2
 from tkinter import messagebox
@@ -33,7 +35,7 @@ def tokenizar_texto(texto):
             raise Exception(f"Erro ao tokenizar: {str(e)}")
 
 
-def tokenizar_sentencas(texto):
+def tokenizar_sentencas(texto, idioma='english'):
     """
     Tokeniza o texto em sentenças usando NLTK.
     
@@ -44,15 +46,22 @@ def tokenizar_sentencas(texto):
         Lista de sentenças
     """
     try:
-        sentencas = sent_tokenize(texto)
+        sentencas = sent_tokenize(texto, language=idioma)
         return sentencas
     except LookupError:
-        try:
-            nltk.download('punkt', quiet=True)
-            sentencas = sent_tokenize(texto)
-            return sentencas
-        except Exception as e:
-            raise Exception(f"Erro ao tokenizar sentenças: {str(e)}")
+        nltk.download('punkt_tab', quiet=True)
+        return sent_tokenize(texto, language=idioma)
+
+
+def obter_stopwords(idioma='english'):
+    """Retorna as stopwords do corpus NLTK para o idioma informado."""
+    from nltk.corpus import stopwords
+
+    try:
+        return stopwords.words(idioma)
+    except LookupError:
+        nltk.download('stopwords', quiet=True)
+        return stopwords.words(idioma)
 
 
 def remover_stopwords(tokens, idioma='english'):
@@ -67,17 +76,10 @@ def remover_stopwords(tokens, idioma='english'):
         Lista de tokens sem stopwords
     """
     try:
-        from nltk.corpus import stopwords
-        palavras_vazias = set(stopwords.words(idioma))
+        palavras_vazias = set(obter_stopwords(idioma))
         return [token for token in tokens if token.lower() not in palavras_vazias]
-    except LookupError:
-        try:
-            nltk.download('stopwords', quiet=True)
-            from nltk.corpus import stopwords
-            palavras_vazias = set(stopwords.words(idioma))
-            return [token for token in tokens if token.lower() not in palavras_vazias]
-        except Exception as e:
-            raise Exception(f"Erro ao remover stopwords: {str(e)}")
+    except Exception as e:
+        raise Exception(f"Erro ao remover stopwords: {str(e)}")
 
 
 def obter_types(tokens):
@@ -120,10 +122,26 @@ def verificar_corpora_disponiveis():
         Dicionário com informações dos corpora disponíveis
     """
     info_corpora = {
+        'europarl_raw': {'disponivel': False, 'textos': []},
         'gutenberg': {'disponivel': False, 'textos': []},
-        'machado': {'disponivel': False, 'textos': []}
+        'machado': {'disponivel': False, 'textos': []},
+        'udhr2': {'disponivel': False, 'textos': []}
     }
     
+    try:
+        arquivos_espanhol = [
+            f'es/{arquivo}' for arquivo in europarl_raw.spanish.fileids()
+        ]
+        arquivos_frances = [
+            f'fr/{arquivo}' for arquivo in europarl_raw.french.fileids()
+        ]
+        info_corpora['europarl_raw']['textos'] = (
+            arquivos_espanhol + arquivos_frances
+        )
+        info_corpora['europarl_raw']['disponivel'] = True
+    except LookupError:
+        pass
+
     try:
         info_corpora['gutenberg']['textos'] = gutenberg.fileids()
         info_corpora['gutenberg']['disponivel'] = True
@@ -135,8 +153,36 @@ def verificar_corpora_disponiveis():
         info_corpora['machado']['disponivel'] = True
     except LookupError:
         pass
+
+    try:
+        info_corpora['udhr2']['textos'] = udhr2.fileids()
+        info_corpora['udhr2']['disponivel'] = True
+    except LookupError:
+        pass
     
     return info_corpora
+
+
+def filtrar_textos_por_idioma(nome_corpus, idioma, textos):
+    """Filtra os identificadores de arquivo do Europarl e do UDHR2 por idioma."""
+    if nome_corpus == 'europarl_raw':
+        return [
+            texto for texto in textos
+            if texto.replace('\\', '/').split('/', 1)[0].casefold() == idioma
+        ]
+
+    nomes_idioma = {
+        'es': ('es', 'spa', 'spanish', 'espanol', 'español'),
+        'fr': ('fr', 'fra', 'fre', 'french', 'francais', 'français')
+    }
+    termos = nomes_idioma[idioma]
+    return [
+        texto for texto in textos
+        if any(
+            termo in re.findall(r"[^\W_]+", texto.casefold())
+            for termo in termos
+        )
+    ]
 
 
 def obter_texto_corpus(nome_corpus, arquivo):
@@ -151,10 +197,19 @@ def obter_texto_corpus(nome_corpus, arquivo):
         Texto bruto do arquivo
     """
     try:
-        if nome_corpus == 'gutenberg':
+        if nome_corpus == 'europarl_raw':
+            idioma, arquivo = arquivo.split('/', 1)
+            leitores = {
+                'es': europarl_raw.spanish,
+                'fr': europarl_raw.french
+            }
+            return leitores[idioma].raw(arquivo)
+        elif nome_corpus == 'gutenberg':
             return gutenberg.raw(arquivo)
         elif nome_corpus == 'machado':
             return machado.raw(arquivo)
+        elif nome_corpus == 'udhr2':
+            return udhr2.raw(arquivo)
     except Exception as e:
         raise Exception(f"Erro ao carregar texto: {str(e)}")
 
@@ -175,7 +230,7 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
     janela.lift()
     janela.focus_set()
     
-    utils.centralizar_janela(janela, janela_pai)
+    utils.centralizar_modal(janela)
     
     # Frame superior com instruções
     frame_info = tk2.Frame(janela)
@@ -184,7 +239,7 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
     tk2.Label(
         frame_info,
         text="Selecione um corpus para carregar o texto:",
-        font=('Arial', 10, 'bold')
+        font=('Open Sans', 10, 'bold')
     ).pack(anchor='w')
     
     # Notebook para cada corpus
@@ -194,7 +249,7 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
     info_corpora = verificar_corpora_disponiveis()
     selecao = {'corpus': None, 'arquivo': None}
     
-    def criar_aba_corpus(nome_corpus, titulo):
+    def criar_aba_corpus(nome_corpus, titulo, idioma=None):
         """Cria uma aba para um corpus específico"""
         frame = tk2.Frame(notebook)
         
@@ -205,18 +260,18 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
             tk2.Label(
                 frame_msg,
                 text=f"⚠ Corpus '{nome_corpus}' não disponível",
-                font=('Arial', 12, 'bold'),
+                font=('Open Sans', 12, 'bold'),
                 foreground='red'
             ).pack(pady=10)
             tk2.Label(
                 frame_msg,
                 text=f"Para baixar, execute no terminal Python:",
-                font=('Arial', 9)
+                font=('Open Sans', 9)
             ).pack()
             tk2.Label(
                 frame_msg,
                 text=f"import nltk\nnltk.download('{nome_corpus}')",
-                font=('Courier', 9),
+                font=('Open Sans', 9),
                 background='#f0f0f0',
                 relief=tk.SUNKEN,
                 padx=10, pady=5
@@ -224,6 +279,8 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
             return frame
         
         textos = info_corpora[nome_corpus]['textos']
+        if idioma:
+            textos = filtrar_textos_por_idioma(nome_corpus, idioma, textos)
         
         # Frame com listbox e scrollbar
         frame_lista = tk2.Frame(frame)
@@ -236,7 +293,7 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
             frame_lista,
             yscrollcommand=scrollbar.set,
             selectmode=tk.SINGLE,
-            font=('Courier', 9)
+            font=('Open Sans', 9)
         )
         listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=listbox.yview)
@@ -248,7 +305,7 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
         etq_info = tk2.Label(
             frame,
             text=f"Total: {len(textos)} texto(s) disponível(is)",
-            font=('Arial', 9),
+            font=('Open Sans', 9),
             foreground='gray'
         )
         etq_info.pack(pady=5)
@@ -265,12 +322,20 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
         
         return frame
     
-    # Cria abas para Gutenberg e Machado
+    # Cria abas para os corpora disponíveis
     aba_gutenberg = criar_aba_corpus('gutenberg', 'Gutenberg')
     aba_machado = criar_aba_corpus('machado', 'Machado de Assis')
+    aba_europarl_es = criar_aba_corpus('europarl_raw', 'Europarl', 'es')
+    aba_udhr2_es = criar_aba_corpus('udhr2', 'UDHR2', 'es')
+    aba_europarl_fr = criar_aba_corpus('europarl_raw', 'Europarl', 'fr')
+    aba_udhr2_fr = criar_aba_corpus('udhr2', 'UDHR2', 'fr')
     
     notebook.add(aba_machado, text='Machado de Assis (Português)')
     notebook.add(aba_gutenberg, text='Gutenberg (Inglês)')
+    notebook.add(aba_europarl_es, text='Europarl (Espanhol)')
+    notebook.add(aba_udhr2_es, text='UDHR2 (Espanhol)')
+    notebook.add(aba_europarl_fr, text='Europarl (Francês)')
+    notebook.add(aba_udhr2_fr, text='UDHR2 (Francês)')
     
     # Frame de botões
     frame_botoes = tk2.Frame(janela)

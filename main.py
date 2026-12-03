@@ -8,11 +8,13 @@ import wikipediaapi
 import re
 from tkinter import messagebox, filedialog, simpledialog
 import tkinter as tk
+import tkinter.font as tkfont
 import tkinter.ttk as tk2
 import csv
 import json
 import ttkbootstrap as tb
-from modulos import selecionar_modelo_spacy, configurar_wiki, ferramentas_nltk, ferramentas_spacy, configuracao, recursos, utils
+from modulos import ferramentas_nltk, ferramentas_spacy, configuracao, recursos
+from modulos.utils import *
 
 # Configura NLTK para funcionar com PyInstaller
 recursos.configurar_nltk_data()
@@ -21,6 +23,8 @@ recursos.configurar_nltk_data()
 AGENTE_USUARIO = None
 wiki_idioma = None
 wiki = None
+modelo_spacy = None
+pln_spacy = None
 
 # Controle de estado do texto por aba
 texto_foi_limpo_entrada = False
@@ -32,6 +36,10 @@ texto_antes_limpar_conteudo = None
 limite_inicio = None
 limite_fim = None
 texto_original = None
+spacy_scrollbar_x = None
+spacy_scrollbar_y = None
+spacy_scrollbar_x_overflow = False
+spacy_header_font = None
 
 # Idioma dos menus: pt (português brasileiro), en, fr ou es.
 idioma = None
@@ -49,7 +57,7 @@ TEXTOS_MENU = {
         "tamanho_texto": "Configurar tamanho do texto de exibição",
         "alterar_idioma": "Alterar idioma",
         "ajuda": "Ajuda",
-        "etiquetas_pos": "Etiquetas morfossintáticas (POS tags)",
+        "etiquetas_pos": "Glossário de funcionalidades",
         "sobre": "Sobre",
     },
     "en": {
@@ -64,7 +72,7 @@ TEXTOS_MENU = {
         "tamanho_texto": "Configure display text size",
         "alterar_idioma": "Change language",
         "ajuda": "Help",
-        "etiquetas_pos": "Morphosyntactic Tags (POS tags)",
+        "etiquetas_pos": "Feature Glossary",
         "sobre": "About",
     },
     "fr": {
@@ -79,7 +87,7 @@ TEXTOS_MENU = {
         "tamanho_texto": "Configurer la taille du texte affiché",
         "alterar_idioma": "Changer de langue",
         "ajuda": "Aide",
-        "etiquetas_pos": "Étiquettes morphosyntaxiques (étiquettes POS)",
+        "etiquetas_pos": "Glossaire des fonctionnalités",
         "sobre": "À propos",
     },
     "es": {
@@ -94,14 +102,17 @@ TEXTOS_MENU = {
         "tamanho_texto": "Configurar tamaño del texto mostrado",
         "alterar_idioma": "Cambiar idioma",
         "ajuda": "Ayuda",
-        "etiquetas_pos": "Etiquetas morfosintácticas (etiquetas POS)",
+        "etiquetas_pos": "Glosario de funcionalidades",
         "sobre": "Acerca de",
     },
 }
 
 TEXTOS_POS_MODAL = {
     "pt": {
-        "titulo_janela": "Etiquetas Morfossintáticas (POS Tags)",
+        "titulo_janela": "Glossário de funcionalidades",
+        "titulo_geral": "Como interpretar os resultados",
+        "descricao_geral": "Consulte as abas para entender os campos exibidos no processamento.",
+        "abas": ("Token e lema", "POS", "Morfologia", "Entidades"),
         "titulo": "POS Tags Universais do spaCy",
         "descricao": "Etiquetas utilizadas para classificação morfossintática dos tokens:",
         "exemplo": "Exemplo:",
@@ -128,7 +139,10 @@ TEXTOS_POS_MODAL = {
         ],
     },
     "en": {
-        "titulo_janela": "Morphosyntactic Tags (POS Tags)",
+        "titulo_janela": "Feature Glossary",
+        "titulo_geral": "How to interpret the results",
+        "descricao_geral": "Use the tabs to learn about the fields shown in the processing results.",
+        "abas": ("Token and lemma", "POS", "Morphology", "Entities"),
         "titulo": "spaCy Universal POS Tags",
         "descricao": "Tags used for the morphosyntactic classification of tokens:",
         "exemplo": "Example:",
@@ -155,7 +169,10 @@ TEXTOS_POS_MODAL = {
         ],
     },
     "fr": {
-        "titulo_janela": "Étiquettes morphosyntaxiques (POS Tags)",
+        "titulo_janela": "Glossaire des fonctionnalités",
+        "titulo_geral": "Comment interpréter les résultats",
+        "descricao_geral": "Consultez les onglets pour comprendre les champs affichés dans les résultats.",
+        "abas": ("Token et lemme", "POS", "Morphologie", "Entités"),
         "titulo": "Étiquettes POS universelles de spaCy",
         "descricao": "Étiquettes utilisées pour la classification morphosyntaxique des tokens :",
         "exemplo": "Exemple :",
@@ -182,7 +199,10 @@ TEXTOS_POS_MODAL = {
         ],
     },
     "es": {
-        "titulo_janela": "Etiquetas morfosintácticas (POS Tags)",
+        "titulo_janela": "Glosario de funcionalidades",
+        "titulo_geral": "Cómo interpretar los resultados",
+        "descricao_geral": "Consulte las pestañas para entender los campos mostrados en el procesamiento.",
+        "abas": ("Token y lema", "POS", "Morfología", "Entidades"),
         "titulo": "Etiquetas POS universales de spaCy",
         "descricao": "Etiquetas utilizadas para la clasificación morfosintáctica de los tokens:",
         "exemplo": "Ejemplo:",
@@ -311,6 +331,7 @@ EXEMPLOS_POS = {
 }
 
 
+
 def texto_menu(chave):
     return TEXTOS_MENU.get(idioma, TEXTOS_MENU["pt"])[chave]
 
@@ -318,11 +339,12 @@ def alterar_idioma():
     """Abre o modal para selecionar o idioma dos menus."""
     sel_idioma = tk.Toplevel(janela_principal)
     sel_idioma.title("Selecionar Idioma")
-    sel_idioma.geometry("300x200")
     sel_idioma.transient(janela_principal)
     sel_idioma.grab_set()
 
-    lbl_idioma = tk2.Label(sel_idioma, text="Selecione o idioma dos menus:", font=("Open Sans", 12))
+    
+
+    lbl_idioma = tk2.Label(sel_idioma, text="Selecione o idioma dos menus:")
     lbl_idioma.pack(pady=20)
 
     idiomas_disponiveis = {
@@ -349,6 +371,8 @@ def alterar_idioma():
             )
         else:
             sel_idioma.destroy()
+
+    centralizar_modal(sel_idioma)
 
     sel_idioma.protocol("WM_DELETE_WINDOW", fechar_modal)
 
@@ -392,10 +416,12 @@ def alterar_idioma():
 
 ctrl_tamanho = {
     "Pequeno": 12,
-    "Médio": 16,
-    "Grande": 20,
-    "Muito Grande": 24,
+    "Médio": 14,
+    "Grande": 16,
+    "Muito Grande": 18,
 }
+tamanho_widgets_salvo = "Médio"
+tamanho_texto_salvo = "Médio"
 
 # Variáveis para controle do processamento spaCy
 spacy_processado_completo = False
@@ -471,6 +497,187 @@ def atualizar_config_wiki(agente_usuario, idioma, mostrar_msg=True):
         configuracao.salvar_configuracoes(wiki_user_agent=AGENTE_USUARIO, wiki_idioma=wiki_idioma)
         if mostrar_msg:
             messagebox.showinfo("Sucesso", f"Configurações atualizadas!\nIdioma: {wiki_idioma}\nUser Agent: {AGENTE_USUARIO}")
+
+
+def abrir_janela_configurar_wikipedia(
+    janela_pai,
+    callback_atualizar,
+    agente_usuario_atual,
+    idioma_atual="pt",
+):
+    """Abre a janela para configurar o agente de usuário e o idioma da Wikipedia."""
+    janela = tk.Toplevel(janela_pai)
+    janela.title("Configuração da Wikipedia API")
+    janela.transient(janela_pai)
+    janela.grab_set()
+    janela.lift()
+    janela.focus_set()
+    centralizar_modal(janela)
+
+    etq_instrucao = tk2.Label(
+        janela,
+        text="Informe seu agente de usuário para usar a Wikipedia API:\n\nExemplo: Nome (Email)",
+        justify="center",
+    )
+    ent_agente = tk2.Entry(janela, width=30)
+    if agente_usuario_atual:
+        ent_agente.insert(0, agente_usuario_atual)
+
+    var_idioma = tk.StringVar(value=idioma_atual or "pt")
+
+    def atualizar_idioma():
+        callback_atualizar(agente_usuario_atual, var_idioma.get())
+
+    etq_idioma = tk2.Label(janela, text="Selecione o idioma:")
+    etq_idioma.pack(padx=10, pady=10)
+
+    etq_agente_atual = tk2.Label(
+        janela,
+        text=f"Agente de usuário atual: {agente_usuario_atual}",
+    )
+
+    frm_rd_idioma = tk2.Frame(janela)
+    frm_rd_idioma.pack(padx=10, pady=5)
+
+    for texto, valor in (
+        ("Português", "pt"),
+        ("Inglês", "en"),
+        ("Francês", "fr"),
+        ("Espanhol", "es"),
+    ):
+        tk2.Radiobutton(
+            frm_rd_idioma,
+            text=texto,
+            variable=var_idioma,
+            value=valor,
+            command=atualizar_idioma,
+        ).pack(anchor="w", padx=10, pady=5)
+
+    btn_salvar = tk2.Button(janela, text="Salvar configurações")
+    btn_alterar = tk2.Button(janela, text="Alterar agente de usuário")
+
+    def salvar_config():
+        agente = ent_agente.get().strip()
+        if not agente:
+            messagebox.showwarning(
+                "Erro",
+                "O campo não pode estar vazio!",
+                parent=janela,
+            )
+            return
+        if len(agente) < 5:
+            messagebox.showwarning(
+                "Erro",
+                "O campo deve ter no mínimo 5 caracteres!",
+                parent=janela,
+            )
+            return
+
+        callback_atualizar(agente, var_idioma.get())
+        etq_instrucao.pack_forget()
+        ent_agente.pack_forget()
+        btn_salvar.pack_forget()
+        btn_alterar.pack(padx=10, pady=5)
+        janela.destroy()
+
+    def exibir_entrada_agente():
+        etq_agente_atual.pack_forget()
+        etq_instrucao.pack(padx=10, pady=(10, 0))
+        ent_agente.pack(padx=10, pady=10)
+        btn_salvar.pack(padx=10, pady=10)
+        btn_alterar.pack_forget()
+        centralizar_modal(janela)
+
+    btn_salvar.config(command=salvar_config)
+    btn_alterar.config(command=exibir_entrada_agente)
+
+    if agente_usuario_atual:
+        etq_agente_atual.pack(padx=10, pady=5)
+        btn_alterar.pack(padx=10, pady=5)
+    else:
+        etq_instrucao.pack(padx=10, pady=(10, 0))
+        ent_agente.pack(padx=10, pady=10)
+        btn_salvar.pack(padx=10, pady=10)
+
+
+def abrir_janela_selecionar_modelo(janela_pai):
+    """Abre a janela para selecionar um modelo spaCy instalado."""
+    janela = tk.Toplevel(janela_pai)
+    janela.title("Selecionar Modelo spaCy")
+    janela.transient(janela_pai)
+    janela.grab_set()
+    janela.lift()
+    janela.focus_set()
+    centralizar_modal(janela)
+
+    frm_modelos = tk2.Frame(janela)
+    frm_modelos.pack(padx=10, pady=10)
+
+    lbl_modelo = tk2.Label(frm_modelos, text="ⓘ", cursor="hand2")
+    lbl_modelo.bind(
+        "<Button-1>",
+        lambda e: messagebox.showinfo(
+            "Sobre os modelos",
+            "Os modelos são carregados do dispositivo. Para mais informações "
+            "sobre os modelos spaCy, consulte a documentação oficial em "
+            "spacy.io/models",
+            parent=janela,
+        ),
+    )
+    lbl_modelo.pack(side=tk.LEFT, padx=5, pady=5)
+
+    etq_titulo = tk2.Label(frm_modelos, text="Escolha o modelo:")
+    etq_titulo.pack(side=tk.LEFT, padx=5, pady=5)
+
+    modelos = recursos.listar_modelos_spacy_disponiveis()
+    combo_modelos = tk2.Combobox(janela, values=modelos, state="readonly")
+    combo_modelos.pack(padx=10, pady=10)
+
+    if modelos:
+        modelo_salvo = modelo_spacy
+        if modelo_salvo not in modelos:
+            modelo_salvo = configuracao.carregar_configuracoes().get(
+                "spacy_modelo"
+            )
+        if modelo_salvo in modelos:
+            combo_modelos.current(modelos.index(modelo_salvo))
+        else:
+            combo_modelos.current(0)
+
+    def selecionar_modelo():
+        global modelo_spacy, pln_spacy
+        modelo_spacy = combo_modelos.get()
+
+        if not modelo_spacy:
+            messagebox.showwarning(
+                "Seleção vazia",
+                "Por favor, selecione um modelo da lista.",
+                parent=janela,
+            )
+            return
+
+        try:
+            pln_spacy = recursos.carregar_modelo_spacy(modelo_spacy)
+            configuracao.salvar_configuracoes(spacy_modelo=modelo_spacy)
+            messagebox.showinfo(
+                "Sucesso",
+                f"Modelo '{modelo_spacy}' carregado com sucesso!",
+                parent=janela,
+            )
+            janela.destroy()
+        except Exception as e:
+            messagebox.showerror(
+                "Erro",
+                f"Não foi possível carregar o modelo:\n{str(e)}",
+                parent=janela,
+            )
+
+    btn_selecionar = tk2.Button(
+        janela,
+        text="Selecionar modelo",
+        command=selecionar_modelo,
+    )
+    btn_selecionar.pack(padx=10, pady=10)
 
 
 def ocultar_etqs_sentimento():
@@ -553,10 +760,12 @@ def atualizar_estado_rd_frases(event=None):
 def atualizar_contador_texto(event=None):
     """Atualiza o contador de caracteres da aba Entrada"""
     ocultar_etqs_sentimento()
-    conteudo = texto_text.get("1.0", tk.END)
+    conteudo = frame_texto.get("1.0", tk.END)
     total_chars = len(conteudo) - 1
     if total_chars > 0:
         texto_etq_contador.config(text=f"Caracteres: {total_chars}")
+        if texto_etq_contador.winfo_manager() != "pack":
+            texto_etq_contador.pack(side=tk.BOTTOM, padx=5, pady=2)
     else:
         texto_etq_contador.pack_forget()
     
@@ -730,15 +939,139 @@ def abrir_arquivo():
     atualizar_contador_texto()
 
 
+def configurar_tabs_spacy(conteudo):
+    """Alinha colunas do Text spaCy à maior célula, com 90p entre colunas."""
+    linhas = [linha.split("\t") for linha in conteudo.splitlines()]
+    quantidade_colunas = max((len(linha) for linha in linhas), default=0)
+    fonte = tkfont.Font(font=spacy_text.cget("font"))
+
+    if quantidade_colunas < 2:
+        spacy_text.configure(tabs="90p")
+        largura = max((fonte.measure(linha[0]) for linha in linhas), default=0)
+        return conteudo, largura
+
+    larguras_colunas = []
+    for indice in range(quantidade_colunas):
+        largura = max(
+            (
+                fonte.measure(linha[indice])
+                for linha in linhas
+                if len(linha) > indice
+            ),
+            default=0,
+        )
+        larguras_colunas.append(largura)
+
+    tem_coluna_ner = linhas[0][-1] == "Entidade nomeada (IOB)"
+
+    intervalo = spacy_text.winfo_fpixels("90p")
+    posicao = 0
+    tabs = []
+    for largura in larguras_colunas[:-1]:
+        posicao += largura + intervalo
+        tabs.append(round(posicao))
+
+    if tem_coluna_ner:
+        posicao_final = round(posicao + larguras_colunas[-1] + 1)
+        tabs.append(posicao_final)
+        conteudo = "\n".join(
+            "\t".join(linha) + "\t" for linha in linhas
+        )
+
+    spacy_text.configure(tabs=tuple(tabs))
+    largura_conteudo = (
+        posicao_final
+        if tem_coluna_ner
+        else posicao + larguras_colunas[-1]
+    )
+    return conteudo, largura_conteudo
+
+
+def atualizar_scrollbar_y_spacy(first, last):
+    if spacy_scrollbar_y is None:
+        return
+
+    spacy_scrollbar_y.set(first, last)
+    if float(first) == 0.0 and float(last) == 1.0:
+        if spacy_scrollbar_y.winfo_manager() == "pack":
+            spacy_scrollbar_y.pack_forget()
+    elif spacy_scrollbar_y.winfo_manager() != "pack":
+        spacy_scrollbar_y.pack(
+            side=tk.RIGHT, fill=tk.Y, before=spacy_text
+        )
+
+
+def atualizar_scrollbar_x_spacy(first, last):
+    if spacy_scrollbar_x is None:
+        return
+
+    if not spacy_scrollbar_x_overflow:
+        spacy_scrollbar_x.set(0, 1)
+        return
+
+    spacy_scrollbar_x.set(first, last)
+
+
+def configurar_scrollbars_spacy(ativa, largura_conteudo):
+    global spacy_scrollbar_x, spacy_scrollbar_y
+    global spacy_scrollbar_x_overflow
+
+    if spacy_scrollbar_y is None:
+        spacy_scrollbar_y = tk2.Scrollbar(
+            tab_spacy,
+            orient=tk.VERTICAL,
+            command=spacy_text.yview,
+        )
+    if ativa and spacy_scrollbar_x is None:
+        spacy_scrollbar_x = tk2.Scrollbar(
+            tab_spacy,
+            orient=tk.HORIZONTAL,
+            command=spacy_text.xview,
+        )
+
+    spacy_text.configure(
+        yscrollcommand=atualizar_scrollbar_y_spacy,
+        xscrollcommand=(
+            atualizar_scrollbar_x_spacy if ativa else ""
+        ),
+    )
+    atualizar_scrollbar_y_spacy(*spacy_text.yview())
+
+    if not ativa:
+        spacy_scrollbar_x_overflow = False
+        if (
+            spacy_scrollbar_x is not None
+            and spacy_scrollbar_x.winfo_manager() == "pack"
+        ):
+            spacy_scrollbar_x.pack_forget()
+        return
+
+    def mostrar_scrollbar_horizontal():
+        global spacy_scrollbar_x_overflow
+
+        largura_visivel = max(spacy_text.winfo_width(), 1)
+        spacy_scrollbar_x_overflow = largura_conteudo > largura_visivel
+        if spacy_scrollbar_x_overflow:
+            if spacy_scrollbar_x.winfo_manager() != "pack":
+                spacy_scrollbar_x.pack(
+                    side=tk.BOTTOM, fill=tk.X, before=spacy_text
+                )
+            atualizar_scrollbar_x_spacy(*spacy_text.xview())
+        elif spacy_scrollbar_x.winfo_manager() == "pack":
+            spacy_scrollbar_x.pack_forget()
+
+    spacy_text.after_idle(mostrar_scrollbar_horizontal)
+
+
 def processar_tokenizacao(forcar_tokenizacao_simples=False):
     """Tokeniza o texto com NLTK e spaCy, exibindo os resultados
     
     Args:
-        forcar_tokenizacao_simples: Se True, ignora checkboxes de lematização/etiquetagem no spaCy
+        forcar_tokenizacao_simples: Se True, ignora opções avançadas do spaCy
     """
     global limite_inicio, limite_fim, spacy_processado_completo, spacy_dados_processados
     
-    if not hasattr(selecionar_modelo_spacy, 'pln') or selecionar_modelo_spacy.pln is None:
+    if pln_spacy is None:
         messagebox.showwarning(
             "Modelo não carregado",
             "É necessário selecionar um modelo spaCy no menu Configurações antes de tokenizar.",
@@ -767,16 +1100,44 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
     erros = []
     total_nltk = 0
     total_spacy = 0
+    pln = pln_spacy
+    modo_frases = tipo_tokenizacao.get() == 2
+    usar_lematizacao = (
+        lematizar_spacy.get()
+        and not forcar_tokenizacao_simples
+        and not modo_frases
+    )
+    usar_etiquetagem = (
+        etiquetar_spacy.get()
+        and not forcar_tokenizacao_simples
+        and not modo_frases
+    )
+    usar_morfologia = (
+        morfologia_spacy.get()
+        and not forcar_tokenizacao_simples
+        and not modo_frases
+    )
+    usar_entidades_nomeadas = (
+        entidades_nomeadas_spacy.get() and not forcar_tokenizacao_simples
+    )
     
     # Processamento com NLTK
     try:
         if tipo_tokenizacao.get() == 2:
-            tokens_nltk = ferramentas_nltk.tokenizar_sentencas(texto)
+            idioma_nltk = idioma_stopwords.get()
+            if idioma_nltk not in {'english', 'portuguese', 'french', 'spanish'}:
+                idioma_nltk = 'portuguese'
+            tokens_nltk = ferramentas_nltk.tokenizar_sentencas(texto, idioma_nltk)
         else:
             tokens_nltk = ferramentas_nltk.tokenizar_texto(texto)
             
             if incluir_stopwords.get():
-                tokens_nltk = ferramentas_nltk.remover_stopwords(tokens_nltk, idioma_stopwords.get())
+                tokens_nltk = ferramentas_spacy.remover_stopwords(
+                    tokens_nltk,
+                    idioma_stopwords.get(),
+                    pln,
+                    stopwords_personalizadas,
+                )
             
             if tokenizar_types.get():
                 tokens_nltk = ferramentas_nltk.obter_types(tokens_nltk)
@@ -794,29 +1155,63 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
         nltk_text.config(state='disabled')
         
         nltk_etq_total.config(text=f"Total de tokens: {total_nltk}")
-        nltk_etq_total.pack(padx=5, pady=5)
+        nltk_etq_total.pack(
+            side=tk.BOTTOM,
+            padx=5,
+            pady=5,
+            before=nltk_text,
+        )
         
     except Exception as e:
         erros.append(f"NLTK: {str(e)}")
     
-    # Define variáveis de controle para lematização/etiquetagem
-    usar_lematizacao = lematizar_spacy.get() and not forcar_tokenizacao_simples
-    usar_etiquetagem = etiquetar_spacy.get() and not forcar_tokenizacao_simples
-    
+    spacy_processado_completo = False
+    spacy_dados_processados = []
+
     # Processamento com spaCy
     try:
-        pln = selecionar_modelo_spacy.pln
-        modelo_nome = selecionar_modelo_spacy.modelo if hasattr(selecionar_modelo_spacy, 'modelo') else "Desconhecido"
-        
-        if usar_lematizacao or usar_etiquetagem:
+        if modo_frases and usar_entidades_nomeadas:
+            dados_sentencas = ferramentas_spacy.processar_sentencas_com_entidades(
+                texto, pln
+            )
+            spacy_processado_completo = True
+            spacy_dados_processados = dados_sentencas
+            linhas = []
+            for dado in dados_sentencas:
+                entidades = dado["entidades_nomeadas"] or "Nenhuma"
+                linhas.extend((
+                    f"Frase: {dado['sentenca']}",
+                    f"Entidades nomeadas: {entidades}",
+                    "",
+                ))
+            resultado_spacy = "\n".join(linhas).rstrip()
+            total_spacy = len(dados_sentencas)
+        elif any((
+            usar_lematizacao,
+            usar_etiquetagem,
+            usar_morfologia,
+            usar_entidades_nomeadas,
+        )):
             spacy_processado_completo = True
             dados = ferramentas_spacy.processar_completo(
                 texto, pln,
                 lematizar=usar_lematizacao,
-                etiquetar=usar_etiquetagem
+                etiquetar=usar_etiquetagem,
+                morfologia=usar_morfologia,
+                entidades_nomeadas=usar_entidades_nomeadas,
             )
+            if incluir_stopwords.get():
+                palavras_vazias = ferramentas_spacy.obter_stopwords(
+                    idioma_stopwords.get(),
+                    pln,
+                    stopwords_personalizadas,
+                )
+                dados = [
+                    item for item in dados
+                    if item[0].casefold() not in palavras_vazias
+                ]
+
             # Armazena dados estruturados para salvar em CSV/JSON
-            # dados é uma lista de tuplas: (token,) ou (token, lema) ou (token, pos) ou (token, lema, pos)
             spacy_dados_processados = []
             for item in dados:
                 dado = {"token": item[0]}
@@ -826,24 +1221,40 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
                     idx += 1
                 if usar_etiquetagem:
                     dado["POS tag"] = item[idx]
+                    idx += 1
+                if usar_morfologia:
+                    dado["Morfologia"] = item[idx]
+                    idx += 1
+                if usar_entidades_nomeadas:
+                    dado["Entidade nomeada (IOB)"] = item[idx]
                 spacy_dados_processados.append(dado)
             
             resultado_spacy = ferramentas_spacy.formatar_processamento_completo(
                 dados,
                 lematizar=usar_lematizacao,
-                etiquetar=usar_etiquetagem
+                etiquetar=usar_etiquetagem,
+                morfologia=usar_morfologia,
+                entidades_nomeadas=usar_entidades_nomeadas,
             )
             total_spacy = len(dados)
         else:
             spacy_processado_completo = False
             spacy_dados_processados = []
-            tokens_spacy = ferramentas_spacy.tokenizar_texto(texto, pln)
-            
-            if incluir_stopwords.get():
-                tokens_spacy = ferramentas_spacy.remover_stopwords(tokens_spacy, idioma_stopwords.get())
-            
-            if tokenizar_types.get():
-                tokens_spacy = ferramentas_spacy.obter_types(tokens_spacy)
+            if modo_frases:
+                tokens_spacy = ferramentas_spacy.tokenizar_sentencas(texto, pln)
+            else:
+                tokens_spacy = ferramentas_spacy.tokenizar_texto(texto, pln)
+
+                if incluir_stopwords.get():
+                    tokens_spacy = ferramentas_spacy.remover_stopwords(
+                        tokens_spacy,
+                        idioma_stopwords.get(),
+                        pln,
+                        stopwords_personalizadas,
+                    )
+
+                if tokenizar_types.get():
+                    tokens_spacy = ferramentas_spacy.obter_types(tokens_spacy)
             
             # Formata tokens: por linha ou separados por vírgula
             if tokenizar_linhas.get():
@@ -852,13 +1263,55 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
                 resultado_spacy = ferramentas_spacy.formatar_tokens_para_exibicao(tokens_spacy)
             total_spacy = len(tokens_spacy)
         
+        opcoes_spacy_ativas = opcoes_spacy_selecionadas()
+        spacy_text.config(
+            wrap=(
+                tk.NONE
+                if opcoes_spacy_ativas and not modo_frases
+                else tk.WORD
+            )
+        )
+        resultado_spacy, largura_conteudo = configurar_tabs_spacy(
+            resultado_spacy
+        )
         spacy_text.config(state='normal')
         spacy_text.delete("1.0", tk.END)
         spacy_text.insert(tk.END, resultado_spacy)
+        for numero_linha, linha in enumerate(
+            resultado_spacy.splitlines(), start=1
+        ):
+            if linha.startswith("Token\t"):
+                spacy_text.tag_add(
+                    "spacy_header",
+                    f"{numero_linha}.0",
+                    f"{numero_linha}.end",
+                )
+            else:
+                for rotulo in (
+                    "Frase:",
+                    "Entidades nomeadas:",
+                ):
+                    if linha.startswith(rotulo):
+                        spacy_text.tag_add(
+                            "spacy_header",
+                            f"{numero_linha}.0",
+                            f"{numero_linha}.{len(rotulo)}",
+                        )
+                        break
         spacy_text.config(state='disabled')
+        configurar_scrollbars_spacy(
+            opcoes_spacy_ativas and not modo_frases,
+            largura_conteudo,
+        )
         
-        spacy_etq_total.config(text=f"Total de tokens: {total_spacy}")
-        spacy_etq_total.pack(padx=5, pady=5)
+        total_label = "frases" if modo_frases else "tokens"
+        spacy_etq_total.config(text=f"Total de {total_label}: {total_spacy}")
+        spacy_etq_total.pack(
+            side=tk.BOTTOM,
+            padx=5,
+            pady=5,
+            before=spacy_text,
+        )
         
     except Exception as e:
         erros.append(f"spaCy: {str(e)}")
@@ -874,7 +1327,19 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
             if usar_lematizacao:
                 operacoes.append("lematização")
             if usar_etiquetagem:
-                operacoes.append("etiquetagem morfossintática")
+                operacoes.append(
+                    "etiquetagem morfossintática por frase"
+                    if modo_frases
+                    else "etiquetagem morfossintática"
+                )
+            if usar_morfologia:
+                operacoes.append("morfologia")
+            if usar_entidades_nomeadas:
+                operacoes.append(
+                    "entidades nomeadas por frase"
+                    if modo_frases
+                    else "entidades nomeadas"
+                )
             if operacoes:
                 msg = f"Processamento realizado com sucesso!\n\nOperações: {', '.join(operacoes)}"
             else:
@@ -884,7 +1349,7 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
 
 def analisar_sentimento():
     """Analisa o sentimento do texto usando spacytextblob"""
-    if not hasattr(selecionar_modelo_spacy, 'pln') or selecionar_modelo_spacy.pln is None:
+    if pln_spacy is None:
         messagebox.showwarning(
             "Modelo não carregado",
             "É necessário selecionar um modelo spaCy no menu Configurações antes de analisar sentimento.",
@@ -908,7 +1373,7 @@ def analisar_sentimento():
         return
     
     try:
-        pln = selecionar_modelo_spacy.pln
+        pln = pln_spacy
         resultado = ferramentas_spacy.analisar_sentimento(texto, pln)
         polaridade = resultado['polaridade']
         subjetividade = resultado['subjetividade']
@@ -937,72 +1402,304 @@ def carregar_texto_corpus(texto, corpus_nome, arquivo):
     messagebox.showinfo("Corpus carregado", f"Texto carregado com sucesso!\n\nCorpus: {corpus_nome}\nArquivo: {arquivo}", parent=janela_principal)
 
 
+
 def exibir_pos_tags():
-    """Exibe as POS tags do spaCy no idioma selecionado."""
+    """Exibe abas explicativas dos campos produzidos pelo spaCy."""
     idioma_pos = idioma if idioma in TEXTOS_POS_MODAL else "pt"
     textos = TEXTOS_POS_MODAL[idioma_pos]
     exemplos = EXEMPLOS_POS[idioma_pos]
+    pln = pln_spacy
+    nome_modelo = modelo_spacy
+    if pln is not None and not nome_modelo:
+        nome_modelo = pln.meta.get("name", pln.lang)
+
+    amostras_modelo = {
+        "pt": "Maria Silva trabalha na Universidade de Brasília.",
+        "en": "Barack Obama works at Microsoft in New York.",
+        "fr": "Marie Curie travaille à Paris pour Google.",
+        "es": "María García trabaja en Madrid para Google.",
+    }
+    texto_amostra = amostras_modelo.get(
+        getattr(pln, "lang", "pt"),
+        "Alice visited Paris.",
+    )
+
+    valores_morfologia = {}
+    rotulos_entidades = set()
+    if pln is not None:
+        if pln.has_pipe("morphologizer"):
+            rotulos_morfologia = pln.get_pipe("morphologizer").labels
+        elif pln.has_pipe("attribute_ruler"):
+            rotulos_morfologia = (
+                padrao.get("attrs", {}).get("MORPH", "")
+                for padrao in pln.get_pipe("attribute_ruler").patterns
+            )
+        else:
+            rotulos_morfologia = ()
+
+        for rotulo in rotulos_morfologia:
+            for atributo in str(rotulo).split("|"):
+                if "=" not in atributo:
+                    continue
+                nome, valor = atributo.split("=", 1)
+                if nome != "POS":
+                    valores_morfologia.setdefault(nome, set()).add(valor)
+
+        for componente in ("ner", "entity_ruler"):
+            if pln.has_pipe(componente):
+                rotulos_entidades.update(pln.get_pipe(componente).labels)
+
     janela_tags = tk.Toplevel(janela_principal)
     janela_tags.title(textos["titulo_janela"])
-    
-    # Calcula metade do tamanho da janela principal
-    largura = janela_principal.winfo_width() // 2
-    altura = janela_principal.winfo_height() // 2
-    
-    janela_tags.geometry(f"{largura}x{altura}")
-    janela_tags.transient(janela_principal)
+
+    dimensionar_modal(janela_tags)
+    janela_tags.transient(janela_tags.master)
     janela_tags.grab_set()
     janela_tags.lift()
     janela_tags.focus_set()
-    
-    # Centraliza a janela
-    janela_tags.update_idletasks()
-    x = janela_principal.winfo_x() + (janela_principal.winfo_width() // 2) - (largura // 2)
-    y = janela_principal.winfo_y() + (janela_principal.winfo_height() // 2) - (altura // 2)
-    janela_tags.geometry(f"+{x}+{y}")
-    
+    centralizar_modal(janela_tags)
+
     # Frame principal
     frame = tk2.Frame(janela_tags)
     frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
     
     # Título
-    titulo = tk2.Label(frame, text=textos["titulo"], font=("Open Sans", 12, "bold"))
+    titulo = tk2.Label(
+        frame,
+        text=textos["titulo_geral"],
+        font=("Open Sans", ctrl_tamanho[tamanho_widgets_salvo], "bold")
+    )
     titulo.pack(pady=(0, 10))
     
-    # Descrição
-    descricao = tk2.Label(frame, text=textos["descricao"], font=("Open Sans", 10))
+    descricao = tk2.Label(
+        frame,
+        text=textos["descricao_geral"],
+        font=("Open Sans", ctrl_tamanho[tamanho_widgets_salvo])
+    )
     descricao.pack(pady=(0, 10))
-    
-    # Frame com scrollbar
-    frame_scroll = tk2.Frame(frame)
-    frame_scroll.pack(fill=tk.BOTH, expand=True)
-    
-    scrollbar = tk2.Scrollbar(frame_scroll)
-    scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-    
-    texto_tags = tk.Text(frame_scroll, wrap=tk.WORD, yscrollcommand=scrollbar.set, state='normal', font=("Open Sans", 10))
-    texto_tags.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    scrollbar.config(command=texto_tags.yview)
-    
-    # Configura tag para texto em negrito
-    texto_tags.tag_configure("bold", font=("Open Sans", 10, "bold"))
-    
-    # Insere as tags com formatação
+
+    notebook = tk2.Notebook(frame)
+    notebook.pack(fill=tk.BOTH, expand=True)
+
+    def criar_aba_texto(rotulo):
+        aba = tk2.Frame(notebook)
+        notebook.add(aba, text=rotulo)
+        frame_scroll = tk2.Frame(aba)
+        frame_scroll.pack(fill=tk.BOTH, expand=True)
+        scrollbar = tk2.Scrollbar(frame_scroll)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        area_texto = tk.Text(
+            frame_scroll,
+            wrap=tk.WORD,
+            yscrollcommand=scrollbar.set,
+            font=("Open Sans", ctrl_tamanho[tamanho_texto_salvo]),
+        )
+        area_texto.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.config(command=area_texto.yview)
+        area_texto.tag_configure(
+            "bold",
+            font=("Open Sans", ctrl_tamanho[tamanho_texto_salvo], "bold"),
+        )
+        return area_texto
+
+    texto_token_lema = criar_aba_texto(textos["abas"][0])
+    texto_token_lema.insert(
+        tk.END,
+        "Token: unidade identificada pelo tokenizador; pode ser uma palavra, "
+        "parte de palavra ou sinal de pontuação. Os espaços não aparecem na "
+        "tabela de processamento completo.\n\n"
+        "Lema: forma-base atribuída pelo modelo. Por exemplo, formas como "
+        "\"trabalha\" podem ser reduzidas a \"trabalhar\". A análise depende "
+        "do idioma e do modelo selecionado.\n\n",
+    )
+    texto_token_lema.insert(tk.END, "Exemplo produzido pelo modelo ativo\n", "bold")
+    if pln is None:
+        texto_token_lema.insert(
+            tk.END,
+            "Nenhum modelo spaCy está carregado. Exemplo ilustrativo: "
+            "\"Casas bonitas!\" pode ser tokenizado como \"Casas\", "
+            "\"bonitas\" e \"!\", com lemas \"casa\", \"bonito\" e \"!\".\n",
+        )
+    else:
+        texto_token_lema.insert(tk.END, f"Modelo: {nome_modelo}\n")
+        texto_token_lema.insert(
+            tk.END,
+            "Token | Lema | POS | Morph | Entidade nomeada (IOB)\n",
+            "bold",
+        )
+        for token in pln(texto_amostra):
+            if token.is_space:
+                continue
+            entidade = (
+                f"{token.ent_iob_}-{token.ent_type_}"
+                if token.ent_type_
+                else token.ent_iob_
+            )
+            linha = (
+                f"{token.text!r} | {token.lemma_!r} | "
+                f"{token.pos_ or '(vazio)'} | "
+                f"{str(token.morph) or '(vazio)'} | {entidade}\n"
+            )
+            texto_token_lema.insert(tk.END, linha)
+
+    texto_pos = criar_aba_texto(textos["abas"][1])
+    texto_pos.insert(tk.END, textos["titulo"] + "\n", "bold")
+    texto_pos.insert(tk.END, textos["descricao"] + "\n\n")
+    texto_pos.insert(
+        tk.END,
+        "As categorias abaixo são as etiquetas universais POS. Um modelo "
+        "pode não atribuir todas elas; SPACE é listado, mas espaços são "
+        "ignorados na tabela de processamento completo.\n\n",
+    )
     for (tag, nome_en), (nome_tag, descricao_tag) in zip(
         POS_TAGS, textos["tags"]
     ):
-        texto_tags.insert(tk.END, f"{tag}: ", "bold")
+        texto_pos.insert(tk.END, f"{tag}: ", "bold")
         nome_exibido = nome_tag if idioma == "en" else f"{nome_tag} ({nome_en})"
-        texto_tags.insert(tk.END, f"{nome_exibido}\n")
-        texto_tags.insert(tk.END, f"    {descricao_tag}\n")
+        texto_pos.insert(tk.END, f"{nome_exibido}\n")
+        texto_pos.insert(tk.END, f"    {descricao_tag}\n")
         if tag in exemplos:
-            texto_tags.insert(
+            texto_pos.insert(
                 tk.END,
                 f"    {textos['exemplo']} {exemplos[tag]}\n",
             )
-        texto_tags.insert(tk.END, "\n")
-    
-    texto_tags.config(state='disabled')
+        texto_pos.insert(tk.END, "\n")
+
+    descricoes_morfologia = {
+        "AdvType": "tipo de advérbio",
+        "Case": "caso gramatical",
+        "Definite": "definição (definido ou indefinido)",
+        "Degree": "grau de comparação",
+        "Foreign": "indicação de palavra estrangeira",
+        "Gender": "gênero gramatical",
+        "Mood": "modo verbal",
+        "NumForm": "forma de representação do número",
+        "NumType": "tipo de numeral",
+        "Number": "número gramatical",
+        "Number[psor]": "número gramatical do possuidor",
+        "Person": "pessoa gramatical",
+        "Polarity": "polaridade, como afirmação ou negação",
+        "Polite": "forma de tratamento polida",
+        "Poss": "indicação de posse",
+        "PrepCase": "forma/caso da preposição",
+        "PronType": "tipo de pronome ou determinante",
+        "PunctSide": "posição de abertura ou fechamento da pontuação",
+        "PunctType": "tipo de sinal de pontuação",
+        "Reflex": "indicação de forma reflexiva",
+        "Tense": "tempo verbal",
+        "Typo": "indicação de forma reconhecida como erro tipográfico",
+        "VerbForm": "forma verbal",
+        "Voice": "voz verbal",
+    }
+    texto_morfologia = criar_aba_texto(textos["abas"][2])
+    texto_morfologia.insert(
+        tk.END,
+        "Morph é uma lista de atributos morfossintáticos no formato "
+        "atributo=valor, separados por |. Por exemplo, "
+        "Gender=Fem|Number=Sing indica gênero feminino e número singular. "
+        "Um campo vazio significa que o modelo não forneceu atributos para "
+        "aquele token.\n\n",
+    )
+    if nome_modelo:
+        texto_morfologia.insert(tk.END, f"Valores disponíveis em {nome_modelo}:\n\n", "bold")
+    if valores_morfologia:
+        for nome, valores in sorted(valores_morfologia.items()):
+            descricao_atributo = descricoes_morfologia.get(
+                nome,
+                "atributo morfológico definido pelo modelo",
+            )
+            texto_morfologia.insert(tk.END, f"{nome}: ", "bold")
+            texto_morfologia.insert(
+                tk.END,
+                f"{descricao_atributo}. Valores: {', '.join(sorted(valores))}.\n",
+            )
+    elif pln is None:
+        texto_morfologia.insert(
+            tk.END,
+            "Carregue um modelo para consultar os atributos e valores "
+            "específicos dele. Exemplos comuns são Gender=Fem, Number=Sing, "
+            "Tense=Pres e VerbForm=Fin.\n",
+        )
+    else:
+        texto_morfologia.insert(
+            tk.END,
+            "O modelo ativo não disponibiliza um inventário de atributos "
+            "morfológicos.\n",
+        )
+
+    descricoes_entidades = {
+        "CARDINAL": ("número cardinal", "three"),
+        "DATE": ("data ou período", "Monday"),
+        "EVENT": ("evento", "Olympics"),
+        "FAC": ("instalação ou estrutura", "Golden Gate Bridge"),
+        "GPE": ("localidade geopolítica", "New York"),
+        "LANGUAGE": ("idioma", "English"),
+        "LAW": ("lei ou documento jurídico", "Civil Rights Act"),
+        "LOC": ("localização", "Brasília"),
+        "MISC": ("categoria diversa definida pelo modelo", "rótulo do modelo"),
+        "MONEY": ("valor monetário", "$5"),
+        "NORP": ("nacionalidade, grupo religioso ou político", "Canadians"),
+        "ORDINAL": ("número ordinal", "first"),
+        "ORG": ("organização", "Microsoft"),
+        "PERCENT": ("porcentagem", "10%"),
+        "PER": ("pessoa", "Maria Silva"),
+        "PERSON": ("pessoa", "Barack Obama"),
+        "PRODUCT": ("produto", "iPhone"),
+        "QUANTITY": ("quantidade ou medida", "5 km"),
+        "TIME": ("horário ou período de tempo", "8 pm"),
+        "WORK_OF_ART": ("obra artística", "Hamlet"),
+    }
+    texto_entidades = criar_aba_texto(textos["abas"][3])
+    texto_entidades.insert(
+        tk.END,
+        "Tipos de entidade são as categorias que o modelo atribui às "
+        "entidades nomeadas, como PER (pessoa), ORG (organização) e LOC "
+        "(local). A lista abaixo mostra os tipos reconhecidos pelo modelo "
+        "ativo e exemplos ilustrativos.\n\n",
+    )
+    if rotulos_entidades:
+        for rotulo in sorted(rotulos_entidades):
+            descricao_rotulo, exemplo_rotulo = descricoes_entidades.get(
+                rotulo,
+                ("categoria definida pelo modelo", "exemplo depende do texto"),
+            )
+            texto_entidades.insert(tk.END, f"{rotulo}: ", "bold")
+            texto_entidades.insert(
+                tk.END,
+                f"{descricao_rotulo}; exemplo: {exemplo_rotulo}.\n",
+            )
+    elif pln is None:
+        texto_entidades.insert(
+            tk.END,
+            "Nenhum modelo está carregado para listar seus rótulos. Exemplos "
+            "comuns são PER/PERSON (pessoa), ORG (organização), LOC (local) "
+            "e GPE (localidade geopolítica).\n",
+        )
+    else:
+        texto_entidades.insert(
+            tk.END,
+            "O modelo ativo não disponibiliza rótulos de entidades nomeadas.\n",
+        )
+    texto_entidades.insert(
+        tk.END,
+        "\nIOB marca a posição de cada token na entidade:\n"
+        "B = primeiro token da entidade (ex.: B-PER);\n"
+        "I = token seguinte da mesma entidade (ex.: I-PER);\n"
+        "O = token fora de uma entidade reconhecida.\n\n"
+        "Na coluna, a marca IOB aparece junto ao tipo de entidade: B-PER "
+        "indica o primeiro token de uma entidade do tipo pessoa; I-ORG "
+        "indica um token que dá continuidade a uma entidade do tipo "
+        "organização; O indica que o token não pertence a uma entidade "
+        "reconhecida.",
+    )
+
+    for area_texto in (
+        texto_token_lema,
+        texto_pos,
+        texto_morfologia,
+        texto_entidades,
+    ):
+        area_texto.config(state="disabled")
     
     # Botão fechar
     btn_fechar = tk2.Button(frame, text=textos["fechar"], command=janela_tags.destroy)
@@ -1062,11 +1759,13 @@ janela_principal.title("LinGUI")
 estilo = tk2.Style(janela_principal)
 estilo.configure(".")
 
-utils.centralizar_janela_p(janela_principal, 0.8)
+centralizar_janela_p(janela_principal, 0.8)
 
 def carregar_configuracoes_salvas():
     """Carrega as configurações salvas e aplica ao programa"""
     global AGENTE_USUARIO, wiki_idioma, wiki, idioma
+    global tamanho_widgets_salvo, tamanho_texto_salvo
+    global modelo_spacy, pln_spacy
     
     config = configuracao.carregar_configuracoes()
     
@@ -1080,15 +1779,20 @@ def carregar_configuracoes_salvas():
         if idioma_salvo is None or idioma_salvo in TEXTOS_MENU
         else "pt"
     )
+    tamanho_widgets_salvo = config.get('tamanho_widgets', 'Médio')
+    if tamanho_widgets_salvo not in ctrl_tamanho:
+        tamanho_widgets_salvo = 'Médio'
+    tamanho_texto_salvo = config.get('tamanho_texto', 'Médio')
+    if tamanho_texto_salvo not in ctrl_tamanho:
+        tamanho_texto_salvo = 'Médio'
     
     if AGENTE_USUARIO and wiki_idioma:
         wiki = wikipediaapi.Wikipedia(language=wiki_idioma, user_agent=AGENTE_USUARIO)
     
     if config['spacy_modelo']:
         try:
-            # Usa carregamento compatível com PyInstaller
-            selecionar_modelo_spacy.pln = recursos.carregar_modelo_spacy(config['spacy_modelo'])
-            selecionar_modelo_spacy.modelo = config['spacy_modelo']
+            pln_spacy = recursos.carregar_modelo_spacy(config['spacy_modelo'])
+            modelo_spacy = config['spacy_modelo']
         except Exception as e:
             print(f"Erro ao carregar modelo spaCy salvo: {e}")
 
@@ -1110,42 +1814,52 @@ def brlg_y(elemento=None):
 
     return barra_rlg
 
-def brlg_x_y(elemento=None):
-    barra_rlg_y = tk2.Scrollbar(elemento.master, orient="vertical", command=elemento.yview)
-    barra_rlg_x = tk2.Scrollbar(elemento.master, orient="horizontal", command=elemento.xview)
+def aplicar_tamanhos_fontes(tamanho_widgets, tamanho_texto):
+    """Aplica fontes aos widgets gerais e aos campos de texto/entrada."""
+    global spacy_header_font
 
-    def atualizar_y(first, last):
-        barra_rlg_y.set(first, last)
+    estilo.configure(".", font=("Open Sans", tamanho_widgets))
+    estilo.configure("TEntry", font=("Open Sans", tamanho_texto))
+    estilo.configure("TCombobox", font=("Open Sans", tamanho_texto))
 
-        if float(first) == 0.0 and float(last) == 1.0:
-            barra_rlg_y.pack_forget()
-        else:
-            barra_rlg_y.pack(side=tk.RIGHT, fill=tk.Y, before=elemento)
+    for fonte_nome in ("TkDefaultFont", "TkMenuFont"):
+        tkfont.nametofont(fonte_nome).configure(
+            family="Open Sans",
+            size=tamanho_widgets
+        )
+    for fonte_nome in ("TkTextFont", "TkFixedFont"):
+        tkfont.nametofont(fonte_nome).configure(
+            family="Open Sans",
+            size=tamanho_texto
+        )
 
-    def atualizar_x(first, last):
-        barra_rlg_x.set(first, last)
+    widgets_texto = (tk.Text, tk.Entry, tk2.Entry, tk2.Combobox)
 
-        if float(first) == 0.0 and float(last) == 1.0:
-            barra_rlg_x.pack_forget()
-        else:
-            barra_rlg_x.pack(side=tk.BOTTOM, fill=tk.X, before=elemento)
+    def aplicar_recursivamente(pai):
+        for widget in pai.winfo_children():
+            if isinstance(widget, widgets_texto):
+                widget.configure(font=("Open Sans", tamanho_texto))
+            elif widget is not modo_noturno and "font" in widget.keys():
+                widget.configure(font=("Open Sans", tamanho_widgets))
+            aplicar_recursivamente(widget)
 
-    elemento.configure(
-        yscrollcommand=atualizar_y,
-        xscrollcommand=atualizar_x
+    aplicar_recursivamente(janela_principal)
+    if spacy_header_font is None:
+        spacy_header_font = tkfont.Font()
+    spacy_header_font.configure(
+        family="Open Sans",
+        size=tamanho_texto,
+        weight="bold",
     )
+    spacy_text.tag_configure("spacy_header", font=spacy_header_font)
 
-    elemento.bind("<Configure>", lambda e: (
-        atualizar_y(*elemento.yview()),
-        atualizar_x(*elemento.xview())
-    ))
-
-    return barra_rlg_y, barra_rlg_x
 
 def modal_tamanho ():
     """Exibe janela modal para configurar tamanho do texto de exibição"""
 
     def aplicar_tamanho():
+        global tamanho_widgets_salvo, tamanho_texto_salvo
+
         opcao_widgets = cb_tmn_wdgts.get()
         opcao_texto = cb_tmn_txt.get()
 
@@ -1159,21 +1873,20 @@ def modal_tamanho ():
 
         tamanho_widgets = ctrl_tamanho[opcao_widgets]
         tamanho_texto = ctrl_tamanho[opcao_texto]
+        tamanho_widgets_salvo = opcao_widgets
+        tamanho_texto_salvo = opcao_texto
+        aplicar_tamanhos_fontes(tamanho_widgets, tamanho_texto)
 
-        # Aplica aos widgets ttk que usam a fonte padrão do tema.
-        estilo.configure(".", font=("", tamanho_widgets))
-
-        # Aplica aos widgets Text da janela principal.
-        for widget_texto in (
-            texto_text,
-            nltk_text,
-            spacy_text,
-            wk_text_resumo,
-            wk_text_conteudo,
-        ):
-            widget_texto.configure(font=("", tamanho_texto))
-
-        cb_tmn_txt.set("")
+        configuracoes_salvas = configuracao.salvar_configuracoes(
+            tamanho_widgets=opcao_widgets,
+            tamanho_texto=opcao_texto,
+        )
+        if not configuracoes_salvas:
+            messagebox.showerror(
+                "Erro ao salvar",
+                "Os tamanhos foram aplicados nesta sessão, mas não foi possível salvar as preferências.",
+                parent=janela_modal,
+            )
 
         janela_modal.destroy()
 
@@ -1183,20 +1896,24 @@ def modal_tamanho ():
     janela_modal.grab_set()
     janela_modal.focus_set()
 
-    lbl_tamanho = tk2.Label(janela_modal, text="Selecione o tamanho dos elementos deexibição:")
+    lbl_tamanho = tk2.Label(janela_modal, text="Selecione o tamanho dos elementos de exibição:")
     lbl_tamanho.pack(padx=10, pady=10)
 
     cb_tmn_wdgts = tk2.Combobox(janela_modal, values=list(ctrl_tamanho.keys()), state="readonly")
     cb_tmn_wdgts.pack(padx=10, pady=10)
+    cb_tmn_wdgts.set(tamanho_widgets_salvo)
 
     lbl_tmn_txt = tk2.Label(janela_modal, text="Selecione o tamanho do texto de exibição:")
     lbl_tmn_txt.pack(padx=10, pady=10)
 
     cb_tmn_txt = tk2.Combobox(janela_modal, values=list(ctrl_tamanho.keys()), state="readonly")
     cb_tmn_txt.pack(padx=10, pady=10)
+    cb_tmn_txt.set(tamanho_texto_salvo)
     #
     btn_aplicar = tk2.Button(janela_modal, text="Aplicar", command=aplicar_tamanho)
     btn_aplicar.pack(pady=10)
+
+    centralizar_modal(janela_modal)
 
 # === BARRA DE MENU ===
 barra_menu = tk.Menu(janela_principal)
@@ -1231,8 +1948,19 @@ janela_principal.bind("<Alt-c>", lambda event: ferramentas_nltk.janela_seleciona
 barra_menu.add_cascade(label=texto_menu("corpora"), menu=menu_corpora, underline=0)
 
 menu_config = tk.Menu(barra_menu, tearoff=0)
-menu_config.add_command(label=texto_menu("configurar_wikipedia"), command=lambda: configurar_wiki.janela_wkcfg(janela_principal, atualizar_config_wiki, AGENTE_USUARIO))
-menu_config.add_command(label=texto_menu("selecionar_modelo_spacy"), command=lambda: selecionar_modelo_spacy.abrir_janela_selecionar_modelo(janela_principal))
+menu_config.add_command(
+    label=texto_menu("configurar_wikipedia"),
+    command=lambda: abrir_janela_configurar_wikipedia(
+        janela_principal,
+        atualizar_config_wiki,
+        AGENTE_USUARIO,
+        wiki_idioma
+    )
+)
+menu_config.add_command(
+    label=texto_menu("selecionar_modelo_spacy"),
+    command=lambda: abrir_janela_selecionar_modelo(janela_principal),
+)
 menu_config.add_command(label=texto_menu("tamanho_texto"), command=modal_tamanho)
 barra_menu.add_cascade(label=texto_menu("configuracoes"), menu=menu_config, underline=1)
 menu_config.add_command(label=texto_menu("alterar_idioma"), command=alterar_idioma)
@@ -1250,17 +1978,21 @@ estilo_frame.configure("Frame.TFrame", borderwidth=20, relief="solid")  # Cor de
 # === CONTAINER PRINCIPAL ===
 container_principal = tk2.Frame(janela_principal)
 container_principal.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+container_principal.grid_columnconfigure(0, weight=35, uniform="colunas")
+container_principal.grid_columnconfigure(1, weight=30, uniform="colunas")
+container_principal.grid_columnconfigure(2, weight=35, uniform="colunas")
+container_principal.grid_rowconfigure(0, weight=1)
 
 # Notebook esquerdo: Entrada e Wikipedia
 texto_container = tk2.Frame(container_principal)
-texto_container.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
+texto_container.grid(row=0, column=0, sticky="nsew", padx=5)
 
 texto_notebook = tk2.Notebook(texto_container)
 texto_notebook.pack(fill=tk.BOTH, expand=True)
 
 # Menu central para botões
 menu_central = tk2.Frame(container_principal)
-menu_central.pack(side=tk.LEFT, padx=5, expand=True)
+menu_central.grid(row=0, column=1, padx=5)
 
 # === VARIÁVEIS DE CONTROLE ===
 tipo_tokenizacao = tk.IntVar(value=1)
@@ -1270,29 +2002,54 @@ tokenizar_linhas = tk.BooleanVar(value=False)
 idioma_stopwords = tk.StringVar(value='portuguese')
 lematizar_spacy = tk.BooleanVar(value=False)
 etiquetar_spacy = tk.BooleanVar(value=False)
+morfologia_spacy = tk.BooleanVar(value=False)
+entidades_nomeadas_spacy = tk.BooleanVar(value=False)
+stopwords_personalizadas = set()
+
+
+def opcoes_spacy_selecionadas():
+    if tipo_tokenizacao.get() == 2:
+        return entidades_nomeadas_spacy.get()
+    return any((
+        lematizar_spacy.get(),
+        etiquetar_spacy.get(),
+        morfologia_spacy.get(),
+        entidades_nomeadas_spacy.get(),
+    ))
 
 
 def atualizar_estado_btn_processar():
-    """Ativa/desativa o botão Processar baseado nos checkboxes do spaCy"""
+    """Ativa o processamento quando há uma operação spaCy selecionada."""
     try:
-        if lematizar_spacy.get() or etiquetar_spacy.get():
-            spacy_btn_processar.config(state='normal')
-        else:
-            spacy_btn_processar.config(state='disabled')
+        opcoes_ativas = opcoes_spacy_selecionadas()
+        spacy_btn_processar.config(
+            state='normal' if opcoes_ativas else 'disabled'
+        )
+        try:
+            spacy_text.pack_configure(expand=opcoes_ativas)
+        except NameError:
+            pass
     except NameError:
         pass
 
 
 def atualizar_estado_checkbuttons():
-    """Bloqueia checkbuttons quando tokenizar em frases está selecionado"""
+    """Adapta as opções de processamento ao modo de tokenização selecionado."""
     if tipo_tokenizacao.get() == 2:
         mc_check_stopwords.config(state='disabled')
         mc_check_types.config(state='disabled')
-        mc_rd_portugues.pack_forget()
-        mc_rd_ingles.pack_forget()
-        mc_rd_personalizadas.pack_forget()
+        frm_stop_pt.pack_forget()
+        frm_stop_en.pack_forget()
+        frm_stop_fr.pack_forget()
+        frm_stop_es.pack_forget()
+        frm_stop_personalizadas.pack_forget()
         try:
-            spacy_frame_opcoes.pack_forget()
+            spacy_frame_opcoes1.pack_forget()
+            spacy_check_morfologia.pack_forget()
+            spacy_check_lematizar.config(state='disabled')
+            spacy_check_etiquetar.config(state='disabled')
+            spacy_check_morfologia.config(state='disabled')
+            spacy_check_entidades_nomeadas.config(state='normal')
         except NameError:
             pass
     else:
@@ -1300,49 +2057,194 @@ def atualizar_estado_checkbuttons():
         mc_check_types.config(state='normal')
         atualizar_visibilidade_idioma()
         try:
-            if not spacy_frame_opcoes.winfo_ismapped():
-                spacy_frame_opcoes.pack(padx=5, pady=5, after=spacy_etq_titulo)
+            spacy_check_lematizar.config(state='normal')
+            spacy_check_etiquetar.config(state='normal')
+            spacy_check_morfologia.config(state='normal')
+            spacy_check_entidades_nomeadas.config(state='normal')
+            if not spacy_frame_opcoes2.winfo_ismapped():
+                spacy_frame_opcoes2.pack(
+                    side=tk.LEFT,
+                    padx=5,
+                    pady=5,
+                )
+            if not spacy_frame_opcoes1.winfo_ismapped():
+                spacy_frame_opcoes1.pack(
+                    side=tk.LEFT,
+                    padx=5,
+                    pady=5,
+                    before=spacy_frame_opcoes2,
+                )
+            if not spacy_check_morfologia.winfo_ismapped():
+                spacy_check_morfologia.pack(
+                    anchor='w',
+                    padx=5,
+                    before=spacy_check_entidades_nomeadas,
+                )
         except (NameError, tk.TclError):
             pass
+    atualizar_estado_btn_processar()
 
 
 def atualizar_visibilidade_idioma():
     """Mostra/oculta radiobuttons de idioma baseado no checkbox de stopwords"""
     if incluir_stopwords.get():
         mc_check_types.pack_forget()
-        mc_rd_portugues.pack(anchor='w', padx=20, pady=2)
-        mc_rd_ingles.pack(anchor='w', padx=20, pady=2)
-        mc_rd_personalizadas.pack(anchor='w', padx=20, pady=2)
+        frm_stop_pt.pack(anchor='w', padx=20, pady=2)
+        frm_stop_en.pack(anchor='w', padx=20, pady=2)
+        frm_stop_fr.pack(anchor='w', padx=20, pady=2)
+        frm_stop_es.pack(anchor='w', padx=20, pady=2)
+        frm_stop_personalizadas.pack(anchor='w', padx=20, pady=2)
         mc_check_types.pack(anchor='w', padx=10, pady=5)
     else:
-        mc_rd_portugues.pack_forget()
-        mc_rd_ingles.pack_forget()
-        mc_rd_personalizadas.pack_forget()
+        frm_stop_pt.pack_forget()
+        frm_stop_en.pack_forget()
+        frm_stop_fr.pack_forget()
+        frm_stop_es.pack_forget()
+        frm_stop_personalizadas.pack_forget()
 
 def janela_stopwords_personalizadas():
     def ao_fechar_stopwords():
         """Callback para fechar a janela de stopwords personalizadas"""
+        global stopwords_personalizadas
+
         conteudo = js_text.get("1.0", "end").strip()
         if conteudo:
+            stopwords_personalizadas = {
+                palavra.casefold()
+                for palavra in conteudo.replace(",", " ").split()
+            }
             idioma_stopwords.set("personalizadas")
         else:
+            stopwords_personalizadas = set()
             idioma_stopwords.set(False)
         janela_stopwords.destroy()
 
     """Abre uma janela para inclusão de stopwords personalizadas"""
     janela_stopwords = tk.Toplevel(janela_principal)
     janela_stopwords.title("Incluir Stopwords Personalizadas")
-    janela_stopwords.geometry("400x300")
-    js_etq = tk2.Label(janela_stopwords, text="Digite suas stopwords personalizadas separadas por \nvírgula, espaço ou nova linha:", justify="center")
+
+    js_etq = tk2.Label(janela_stopwords, text="Digite suas stopwords personalizadas separadas por \nvírgula, espaço ou quebra de linha:", justify="center")
     js_etq.pack(pady=10, padx=10)
     js_btn_arquivo = tk2.Button(janela_stopwords, text="Carregar de arquivo", command=lambda: ferramentas_nltk.carregar_stopwords_personalizadas_arquivo(js_text, janela_stopwords))
     js_btn_arquivo.pack(pady=5)
+    js_btn_adcnr = tk2.Button(janela_stopwords, text="Adicionar Stopwords", command=ao_fechar_stopwords)
+    js_btn_adcnr.pack(side=tk.BOTTOM, padx=10, pady=5)
     js_text = tk.Text(janela_stopwords, wrap=tk.WORD)
     js_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-    js_barra_rlg = tk.Scrollbar(js_text, command=js_text.yview, width=15)
-    js_barra_rlg.pack(side=tk.RIGHT, fill=tk.Y)
-    js_text.config(yscrollcommand=js_barra_rlg.set)
-    janela_stopwords.protocol("WM_DELETE_WINDOW", ao_fechar_stopwords)
+    brlg_y(js_text)
+
+    dimensionar_modal(janela_stopwords, 0.5)
+    centralizar_modal(janela_stopwords)
+
+def lista_stopwords(idioma):
+    modelos_spacy = {
+        "portuguese": "pt_core_news_sm",
+        "english": "en_core_web_sm",
+        "french": "fr_core_news_sm",
+        "spanish": "es_core_news_sm",
+    }
+    nomes_idiomas = {
+        "portuguese": "Português",
+        "english": "Inglês",
+        "french": "Francês",
+        "spanish": "Espanhol",
+    }
+    nome_idioma = nomes_idiomas.get(idioma, idioma)
+
+    janela = tk.Toplevel(janela_principal)
+    janela.title(f"Stopwords - {nome_idioma}")
+    janela.transient(janela_principal)
+    janela.grab_set()
+
+    info_aba = tk2.Label(janela)
+    info_aba.pack(pady=5)
+    qtd_stopwords = tk2.Label(janela, text="Total de stopwords: --")
+    qtd_stopwords.pack(side=tk.BOTTOM, pady=5)
+
+    notebook = tk2.Notebook(janela)
+    notebook.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+
+    def criar_aba(titulo):
+        aba = tk2.Frame(notebook)
+        notebook.add(aba, text=titulo)
+        texto = tk.Text(aba, wrap=tk.WORD)
+        texto.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        brlg_y(texto)
+        return aba, texto
+
+    def preencher_texto(texto, conteudo):
+        texto.insert("1.0", conteudo)
+        texto.config(state=tk.DISABLED)
+
+    aba_nltk, texto_nltk = criar_aba("NLTK")
+    totais_stopwords = {str(aba_nltk): None}
+    try:
+        palavras_nltk = ferramentas_nltk.obter_stopwords(idioma)
+        totais_stopwords[str(aba_nltk)] = len(palavras_nltk)
+        preencher_texto(
+            texto_nltk,
+            "\n".join(sorted(palavras_nltk, key=str.casefold))
+        )
+    except LookupError as erro:
+        preencher_texto(
+            texto_nltk,
+            f"Não foi possível carregar as stopwords do NLTK:\n{erro}"
+        )
+
+    nome_modelo = modelos_spacy.get(idioma)
+    titulo_spacy = f"spaCy ({nome_modelo})" if nome_modelo else "spaCy"
+    aba_spacy, texto_spacy = criar_aba(titulo_spacy)
+    totais_stopwords[str(aba_spacy)] = None
+
+    if nome_modelo is None:
+        preencher_texto(
+            texto_spacy,
+            f"Não há modelo spaCy configurado para {nome_idioma}."
+        )
+    else:
+        modelo_carregado = modelo_spacy
+        pln = pln_spacy
+
+        try:
+            if pln is None or modelo_carregado != nome_modelo:
+                pln = None
+                modelos_instalados = recursos.listar_modelos_spacy_disponiveis()
+                if nome_modelo not in modelos_instalados:
+                    preencher_texto(
+                        texto_spacy,
+                        f"O modelo spaCy '{nome_modelo}' não está instalado."
+                    )
+                else:
+                    pln = recursos.carregar_modelo_spacy(nome_modelo)
+
+            if pln is not None:
+                palavras_spacy = pln.Defaults.stop_words
+                totais_stopwords[str(aba_spacy)] = len(palavras_spacy)
+                preencher_texto(
+                    texto_spacy,
+                    "\n".join(sorted(palavras_spacy, key=str.casefold))
+                )
+        except (ImportError, OSError, RuntimeError, ValueError) as erro:
+            preencher_texto(
+                texto_spacy,
+                f"Não foi possível carregar o modelo spaCy '{nome_modelo}':\n{erro}"
+            )
+
+    def atualizar_contador(event=None):
+        aba_ativa = notebook.select()
+        titulo_aba = notebook.tab(aba_ativa, "text")
+        total = totais_stopwords[aba_ativa]
+        info_aba.config(text=f"Lista de stopwords de {nome_idioma} — {titulo_aba}")
+        if total is None:
+            qtd_stopwords.config(text="Total de stopwords: indisponível")
+        else:
+            qtd_stopwords.config(text=f"Total de stopwords: {total}")
+
+    notebook.bind("<<NotebookTabChanged>>", atualizar_contador)
+    atualizar_contador()
+
+    dimensionar_modal(janela, 0.6)
+    centralizar_modal(janela)
 
 def verificar_disponibilidade_frases():
     """Verifica se tokenizar em frases pode ser selecionado"""
@@ -1374,13 +2276,54 @@ mc_check_linha = tk2.Checkbutton(mc_frame_tokenizacao, text="Token por linha", v
 mc_check_linha.pack(anchor='w', padx=10, pady=5)
 Dica(mc_check_linha, "Exibe cada token em uma linha separada ao invés de separados por vírgula")
 
-mc_check_stopwords = tk2.Checkbutton(mc_frame_tokenizacao, text="Incluir stopwords", variable=incluir_stopwords, command=atualizar_visibilidade_idioma)
+mc_check_stopwords = tk2.Checkbutton(mc_frame_tokenizacao, text="Remover stopwords", variable=incluir_stopwords, command=atualizar_visibilidade_idioma)
 mc_check_stopwords.pack(anchor='w', padx=10, pady=5)
-Dica(mc_check_stopwords, "Stopwords são palavras de alta frequência sem muito conteúdo semântico")
+Dica(mc_check_stopwords, "Remove palavras de alta frequência usando a lista spaCy selecionada")
 
-mc_rd_portugues = tk2.Radiobutton(mc_frame_tokenizacao, text="Do português", variable=idioma_stopwords, value='portuguese')
-mc_rd_ingles = tk2.Radiobutton(mc_frame_tokenizacao, text="Do inglês", variable=idioma_stopwords, value='english')
-mc_rd_personalizadas = tk2.Radiobutton(mc_frame_tokenizacao, text="Personalizadas", variable=idioma_stopwords, value='personalizadas', command=janela_stopwords_personalizadas)
+frm_stop_pt = tk2.Frame(mc_frame_tokenizacao)
+mc_rd_portugues = tk2.Radiobutton(frm_stop_pt, text="Do português", variable=idioma_stopwords, value='portuguese')
+ls_rd_portugues = tk2.Label(frm_stop_pt, text="☰", cursor="hand2")
+Dica(ls_rd_portugues, "Clique para ver a lista de stopwords do português")
+ls_rd_portugues.bind("<Button-1>", lambda e: lista_stopwords('portuguese'))
+
+frm_stop_en = tk2.Frame(mc_frame_tokenizacao)
+mc_rd_ingles = tk2.Radiobutton(frm_stop_en, text="Do inglês", variable=idioma_stopwords, value='english')
+ls_rd_ingles = tk2.Label(frm_stop_en, text="☰", cursor="hand2")
+Dica(ls_rd_ingles, "Lista de stopwords do inglês")
+ls_rd_ingles.bind("<Button-1>", lambda e: lista_stopwords('english'))
+
+frm_stop_fr = tk2.Frame(mc_frame_tokenizacao)
+mc_rd_frances = tk2.Radiobutton(frm_stop_fr, text="Do francês", variable=idioma_stopwords, value='french')
+ls_rd_frances = tk2.Label(frm_stop_fr, text="☰", cursor="hand2")
+Dica(ls_rd_frances, "Lista de stopwords do francês")
+ls_rd_frances.bind("<Button-1>", lambda e: lista_stopwords('french'))
+
+frm_stop_es = tk2.Frame(mc_frame_tokenizacao)
+mc_rd_espanhol = tk2.Radiobutton(frm_stop_es, text="Do espanhol", variable=idioma_stopwords, value='spanish')
+ls_rd_espanhol = tk2.Label(frm_stop_es, text="☰", cursor="hand2")
+Dica(ls_rd_espanhol, "Lista de stopwords do espanhol")
+ls_rd_espanhol.bind("<Button-1>", lambda e: lista_stopwords('spanish'))
+
+frm_stop_personalizadas = tk2.Frame(mc_frame_tokenizacao)
+mc_rd_personalizadas = tk2.Radiobutton(frm_stop_personalizadas, text="Personalizadas", variable=idioma_stopwords, value='personalizadas', command=janela_stopwords_personalizadas)
+ls_rd_personalizadas = tk2.Label(frm_stop_personalizadas, text="☰", cursor="hand2")
+Dica(ls_rd_personalizadas, "Lista de stopwords personalizadas")
+ls_rd_personalizadas.bind("<Button-1>", lambda e: janela_stopwords_personalizadas())
+
+mc_rd_portugues.pack(side=tk.LEFT, padx=2, pady=2)
+ls_rd_portugues.pack(side=tk.LEFT, padx=2, pady=2)
+
+mc_rd_ingles.pack(side=tk.LEFT, padx=2, pady=2)
+ls_rd_ingles.pack(side=tk.LEFT, padx=2, pady=2)
+
+mc_rd_frances.pack(side=tk.LEFT, padx=2, pady=2)
+ls_rd_frances.pack(side=tk.LEFT, padx=2, pady=2)
+
+mc_rd_espanhol.pack(side=tk.LEFT, padx=2, pady=2)
+ls_rd_espanhol.pack(side=tk.LEFT, padx=2, pady=2)
+
+mc_rd_personalizadas.pack(side=tk.LEFT, padx=2, pady=2)
+ls_rd_personalizadas.pack(side=tk.LEFT, padx=2, pady=2)
 
 mc_check_types = tk2.Checkbutton(mc_frame_tokenizacao, text="Tokenizar types", variable=tokenizar_types)
 Dica(mc_check_types, "Type é uma forma lexical distinta (cada palavra única)")
@@ -1392,23 +2335,9 @@ Dica(mc_btn_tokenizar, "Tokenizar é transformar um texto contínuo em partes ma
 
 # === NOTEBOOK DE RESULTADOS (NLTK e spaCy) ===
 pln_container = tk2.Frame(container_principal, style="Frame.TFrame")
-pln_container.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(5, 0))
+pln_container.grid(row=0, column=2, sticky="nsew", padx=5)
 
 pln_notebook = tk2.Notebook(pln_container)
-pln_notebook.pack(fill=tk.BOTH, expand=True)
-
-
-def equalizar_larguras(event=None):
-    """Mantém os notebooks com larguras iguais ao redimensionar"""
-    largura_total = container_principal.winfo_width()
-    largura_toolbar = menu_central.winfo_width()
-    largura_util = max(largura_total - largura_toolbar - 10, 100)
-    metade = max(largura_util // 2, 100)
-    texto_notebook.configure(width=metade)
-    pln_notebook.configure(width=metade)
-
-
-container_principal.bind("<Configure>", equalizar_larguras)
 
 # Aba NLTK
 tab_nltk = tk2.Frame(pln_notebook)
@@ -1424,32 +2353,33 @@ tab_spacy = tk2.Frame(pln_notebook)
 spacy_etq_titulo = tk2.Label(tab_spacy, text="Processar com spaCy")
 spacy_etq_titulo.pack(padx=5, pady=5)
 
-spacy_frame_opcoes = tk2.Frame(tab_spacy)
-spacy_frame_opcoes.pack(padx=5, pady=5)
+spacy_frame_maior = tk2.Frame(tab_spacy)
+spacy_frame_maior.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
 
-spacy_check_lematizar = tk2.Checkbutton(spacy_frame_opcoes, text="Lematizar", variable=lematizar_spacy, command=atualizar_estado_btn_processar)
-spacy_check_lematizar.pack(side=tk.LEFT, padx=5)
+spacy_frame_opcoes1 = tk2.Frame(spacy_frame_maior)
+spacy_frame_opcoes1.pack(side=tk.LEFT, padx=5, pady=5)
+
+spacy_frame_opcoes2 = tk2.Frame(spacy_frame_maior)
+spacy_frame_opcoes2.pack(side=tk.LEFT, padx=5, pady=5)
+
+spacy_check_lematizar = tk2.Checkbutton(spacy_frame_opcoes1, text="Lematizar", variable=lematizar_spacy, command=atualizar_estado_btn_processar)
+spacy_check_lematizar.pack(anchor='w', padx=5)
 Dica(spacy_check_lematizar, "Lematização reduz tokens à sua forma base")
 
-spacy_check_etiquetar = tk2.Checkbutton(spacy_frame_opcoes, text="Etiquetar", variable=etiquetar_spacy, command=atualizar_estado_btn_processar)
-spacy_check_etiquetar.pack(side=tk.LEFT, padx=5)
+spacy_check_etiquetar = tk2.Checkbutton(spacy_frame_opcoes1, text="Etiquetar", variable=etiquetar_spacy, command=atualizar_estado_btn_processar)
+spacy_check_etiquetar.pack(anchor='w', padx=5)
 Dica(spacy_check_etiquetar, "Etiquetar (POS tag) atribui categorias gramaticais aos tokens")
 
-spacy_btn_processar = tk2.Button(spacy_frame_opcoes, text="Processar", state='disabled', command=processar_tokenizacao)
-spacy_btn_processar.pack(side=tk.LEFT, padx=5)
+spacy_check_morfologia = tk2.Checkbutton(spacy_frame_opcoes2, text="Morfologia", variable=morfologia_spacy, command=atualizar_estado_btn_processar)
+spacy_check_morfologia.pack(anchor='w', padx=5)
+Dica(spacy_check_morfologia, "Exibe os atributos morfológicos atribuídos pelo modelo spaCy")
 
-spacy_text = tk.Text(tab_spacy, state='disabled', tabs="90p", takefocus=False)
-spacy_text.pack(fill=tk.BOTH, expand=False, padx=5, pady=5)
-brlg_x_y(spacy_text)
-spacy_etq_total = tk2.Label(tab_spacy, text="")
+spacy_check_entidades_nomeadas = tk2.Checkbutton(spacy_frame_opcoes2, text="Entidades nomeadas", variable=entidades_nomeadas_spacy, command=atualizar_estado_btn_processar)
+spacy_check_entidades_nomeadas.pack(anchor='w', padx=5)
+Dica(spacy_check_entidades_nomeadas, "Identifica entidades nomeadas nos tokens ou em cada frase")
 
-pln_notebook.add(tab_nltk, text="NLTK")
-pln_notebook.add(tab_spacy, text="spaCy")
-
-# Variável para controlar se o processamento spaCy foi feito com lematização/etiquetagem
-spacy_processado_completo = False
-spacy_dados_processados = []  # Armazena os dados estruturados do spaCy
-
+spacy_btn_processar = tk2.Button(tab_spacy, text="Processar", state='disabled', command=processar_tokenizacao)
+spacy_btn_processar.pack(pady=5, padx=5)
 
 def salvar_resultado():
     """Salva o resultado da aba em destaque (NLTK ou spaCy)"""
@@ -1480,7 +2410,10 @@ def salvar_resultado():
     
     else:
         # Aba spaCy
-        conteudo = spacy_text.get("1.0", tk.END).strip()
+        conteudo = "\n".join(
+            linha.rstrip()
+            for linha in spacy_text.get("1.0", tk.END).splitlines()
+        ).strip()
         if not conteudo:
             messagebox.showwarning("Texto vazio", "Não há resultado para salvar.", parent=janela_principal)
             return
@@ -1546,23 +2479,31 @@ def atualizar_dica_salvar(event=None):
 
 def alternar_modo_noturno(event=None):
     """Alterna entre modo claro e escuro"""
-    global janela_principal, estilo
     if modo_noturno.cget("text") == "☽":
         # Mudar para modo escuro
         janela_principal.style.theme_use("darkly")
-        estilo.configure(".", font=("", 20))
         modo_noturno.config(text="☀")
     else:
         # Mudar para modo claro
         janela_principal.style.theme_use("cosmo")
         modo_noturno.config(text="☽")
-        
+
+    aplicar_tamanhos_fontes(
+        ctrl_tamanho[tamanho_widgets_salvo],
+        ctrl_tamanho[tamanho_texto_salvo],
+    )
+
 # Frame de botões para salvar resultados
 pln_frame_botoes = tk2.Frame(pln_container)
-pln_frame_botoes.pack(side="bottom", pady=5, fill="x")
+pln_frame_botoes.pack(side=tk.BOTTOM, pady=5, fill="x")
 
 # Modo noturno
-modo_noturno = tk2.Label(pln_frame_botoes, text="☽", font=('', 30), cursor="hand2")
+modo_noturno = tk2.Label(
+    pln_frame_botoes,
+    text="☽",
+    font=("Open Sans", 30),
+    cursor="hand2"
+)
 modo_noturno.pack(side="right")
 dicar_modo_noturno = Dica(modo_noturno, "Alternar entre modo claro e escuro")
 modo_noturno.bind("<Button-1>", alternar_modo_noturno)
@@ -1571,17 +2512,35 @@ pln_btn_salvar = tk2.Button(pln_frame_botoes, text="Salvar", command=salvar_resu
 pln_btn_salvar.pack(anchor="center", padx=10, pady=5)
 dica_salvar = Dica(pln_btn_salvar, "Salvar texto em .txt")
 
+spacy_text = tk.Text(
+    tab_spacy,
+    state='disabled',
+    tabs="90p",
+    wrap=tk.WORD,
+    takefocus=False,
+)
+spacy_text.pack(fill=tk.BOTH, expand=False, padx=5, pady=5)
+spacy_etq_total = tk2.Label(tab_spacy, text="")
+
+pln_notebook.add(tab_nltk, text="NLTK")
+pln_notebook.add(tab_spacy, text="spaCy")
+pln_notebook.pack(fill=tk.BOTH, expand=True)
+
+# Variável para controlar se o processamento spaCy foi feito com lematização/etiquetagem
+spacy_processado_completo = False
+spacy_dados_processados = []  # Armazena os dados estruturados do spaCy
+
 
 
 # Vincula evento de troca de aba para atualizar a dica
 pln_notebook.bind("<<NotebookTabChanged>>", atualizar_dica_salvar)
 
 # === ABA ENTRADA ===
-tab_texto = tk2.Frame(texto_notebook)
-texto_etq_instrucao = tk2.Label(tab_texto, text="Insira o texto ou importe um txt:")
-texto_text = tk.Text(tab_texto, wrap=tk.WORD)
-texto_frame_botoes = tk2.Frame(texto_container)
-texto_etq_contador = tk2.Label(texto_container, text="Caracteres: 0")
+tab_entrada = tk2.Frame(texto_notebook)
+entd_etq_instrucao = tk2.Label(tab_entrada, text="Insira o texto ou importe um txt:")
+frame_texto = tk.Text(tab_entrada, wrap=tk.WORD)
+texto_frame_botoes = tk2.Frame(tab_entrada)
+texto_etq_contador = tk2.Label(tab_entrada, text="Caracteres: 0")
 
 
 def limpar_texto():
@@ -1724,34 +2683,35 @@ wiki_sub_notebook.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
 
 # Aba Resumo
 tab_resumo = tk2.Frame(wiki_sub_notebook)
-resumo_header = tk2.Frame(tab_resumo)
-wk_etq_resumo = tk2.Label(resumo_header, text="Resumo da página:")
-wk_btn_limpar_resumo = tk2.Button(resumo_header, text="Limpar Texto", command=limpar_texto)
-wk_btn_limitar_resumo = tk2.Button(resumo_header, text="Limitar Caracteres", command=definir_limites_caracteres)
+wk_etq_resumo = tk2.Label(tab_resumo, text="Resumo da página:")
+wk_frame_resumo_botoes = tk2.Frame(tab_resumo)
+wk_btn_limpar_resumo = tk2.Button(wk_frame_resumo_botoes, text="Limpar Texto", command=limpar_texto)
+wk_btn_limitar_resumo = tk2.Button(wk_frame_resumo_botoes, text="Limitar Caracteres", command=definir_limites_caracteres)
 
-wk_etq_resumo.pack(side=tk.LEFT)
-wk_btn_limitar_resumo.pack(side=tk.RIGHT, padx=2)
-wk_btn_limpar_resumo.pack(side=tk.RIGHT, padx=2)
-resumo_header.pack(fill=tk.X, padx=5, pady=(5, 2))
+wk_etq_resumo.pack(pady=5, padx=5)
 
-wk_text_resumo = tk.Text(tab_resumo, state='disabled', takefocus=False, font=("", 20))
+wk_frame_resumo_botoes.pack(side=tk.BOTTOM, pady=5)
+wk_btn_limitar_resumo.pack(side="left", pady=5, padx=5)
+wk_btn_limpar_resumo.pack(side="left", pady=5, padx=5)
+
+wk_text_resumo = tk.Text(tab_resumo, state='disabled', takefocus=False, wrap=tk.WORD)
 wk_text_resumo.pack(fill=tk.BOTH, expand=True, padx=5, pady=2)
 brlg_y(wk_text_resumo)
 wk_etq_contador = tk2.Label(wk_rdp_contador, text="Caracteres: 0")
 
 # Aba Conteúdo
 tab_conteudo = tk2.Frame(wiki_sub_notebook)
-conteudo_header = tk2.Frame(tab_conteudo)
-wk_etq_conteudo = tk2.Label(conteudo_header, text="Conteúdo completo:")
-wk_btn_limpar_conteudo = tk2.Button(conteudo_header, text="Limpar Texto", command=limpar_texto)
-wk_btn_limitar_conteudo = tk2.Button(conteudo_header, text="Limitar Caracteres", command=definir_limites_caracteres)
+wk_etq_conteudo = tk2.Label(tab_conteudo, text="Conteúdo completo:")
+wk_frame_conteudo_botoes = tk2.Frame(tab_conteudo)
+wk_btn_limpar_conteudo = tk2.Button(wk_frame_conteudo_botoes, text="Limpar Texto", command=limpar_texto)
+wk_btn_limitar_conteudo = tk2.Button(wk_frame_conteudo_botoes, text="Limitar Caracteres", command=definir_limites_caracteres)
 
-wk_etq_conteudo.pack(side=tk.LEFT)
-wk_btn_limitar_conteudo.pack(side=tk.RIGHT, padx=2)
-wk_btn_limpar_conteudo.pack(side=tk.RIGHT, padx=2)
-conteudo_header.pack(fill=tk.X, padx=5, pady=(5, 2))
+wk_etq_conteudo.pack(pady=5, padx=5)
+wk_frame_conteudo_botoes.pack(side=tk.BOTTOM, pady=5)
+wk_btn_limitar_conteudo.pack(side="left", pady=5, padx=5)
+wk_btn_limpar_conteudo.pack(side="left", pady=5, padx=5)
 
-wk_text_conteudo = tk.Text(tab_conteudo, state='disabled', takefocus=False, font=("", 20))
+wk_text_conteudo = tk.Text(tab_conteudo, state='disabled', takefocus=False, wrap=tk.WORD)
 wk_text_conteudo.pack(fill=tk.BOTH, expand=True, padx=5, pady=2)
 brlg_y(wk_text_conteudo)
 
@@ -1767,7 +2727,6 @@ wiki_sub_notebook.bind(
     lambda event: wiki_sub_notebook.after_idle(atualizar_contador_wk)
 )
 
-
 # Fonte da Wikipedia
 wk_etq_fonte = tk2.Label(wk_rdp_fonte, text="Fonte:")
 wk_ent_fonte = tk2.Entry(wk_rdp_fonte, state='readonly', takefocus=False)
@@ -1775,7 +2734,7 @@ wk_etq_fonte.pack(side=tk.LEFT, pady=(5, 2))
 wk_ent_fonte.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5, pady=2)
 
 # Adiciona abas ao notebook principal
-texto_notebook.add(tab_texto, text="Entrada")
+texto_notebook.add(tab_entrada, text="Entrada")
 texto_notebook.add(tab_wiki, text="Wikipedia")
 
 # Layout da aba Entrada
@@ -1783,21 +2742,18 @@ texto_frame_botoes.pack(side=tk.BOTTOM, pady=5)
 texto_btn_limpar.pack(side=tk.LEFT, padx=5)
 texto_btn_limitar.pack(side=tk.LEFT, padx=5)
 texto_etq_contador.pack(side=tk.BOTTOM, padx=5, pady=2)
-texto_etq_instrucao.pack(padx=5, pady=5)
-texto_text.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
-brlg_y(texto_text)
+entd_etq_instrucao.pack(padx=5, pady=5)
+frame_texto.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
+brlg_y(frame_texto)
 
 
 # Vincula eventos de atualização
-texto_text.bind("<KeyRelease>", atualizar_contador_texto)
-texto_text.bind("<<Modified>>", atualizar_contador_texto)
+frame_texto.bind("<KeyRelease>", atualizar_contador_texto)
+frame_texto.bind("<<Modified>>", atualizar_contador_texto)
 
 # Vincula eventos de troca de aba para atualizar estado do radiobutton "Tokenizar em frases"
 texto_notebook.bind("<<NotebookTabChanged>>", atualizar_estado_rd_frases)
 wiki_sub_notebook.bind("<<NotebookTabChanged>>", atualizar_estado_rd_frases)
-
-# Equaliza larguras após a janela ser renderizada
-janela_principal.after(100, equalizar_larguras)
 
 
 nomes = {
@@ -1818,6 +2774,11 @@ nomes = {
 #         print(nomes.get(id(widget), str(widget)), widget.winfo_class())
 
 # janela_principal.after(500, listar_foco)
+
+aplicar_tamanhos_fontes(
+    ctrl_tamanho[tamanho_widgets_salvo],
+    ctrl_tamanho[tamanho_texto_salvo],
+)
 
 if idioma is None:
     janela_principal.after(0, alterar_idioma)

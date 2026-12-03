@@ -14,6 +14,8 @@ block_cipher = None
 datas = []
 datas += collect_data_files("pt_core_news_sm")
 datas += collect_data_files("en_core_web_sm")
+datas += collect_data_files("fr_core_news_sm")
+datas += collect_data_files("es_core_news_sm")
 
 # Adiciona dados do spaCy base
 datas += collect_data_files('spacy')

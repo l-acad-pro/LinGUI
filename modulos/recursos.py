@@ -85,7 +85,12 @@ def listar_modelos_spacy_disponiveis():
         Lista de nomes de modelos disponíveis
     """
     # Modelos suportados pela aplicação
-    MODELOS_SUPORTADOS = ['pt_core_news_sm', 'en_core_web_sm']
+    MODELOS_SUPORTADOS = [
+        'pt_core_news_sm',
+        'en_core_web_sm',
+        'fr_core_news_sm',
+        'es_core_news_sm',
+    ]
     
     if esta_empacotado():
         # Quando empacotado, retorna os modelos que foram incluídos no .exe
@@ -122,7 +127,7 @@ def carregar_modelo_spacy(nome_modelo):
         Modelo spaCy carregado
         
     Raises:
-        Exception: Se o modelo não puder ser carregado
+        RuntimeError: Se o modelo empacotado não puder ser carregado
     """
     import spacy
     from pathlib import Path
@@ -137,9 +142,9 @@ def carregar_modelo_spacy(nome_modelo):
             for subdir in modelo_dir.iterdir():
                 if subdir.is_dir() and subdir.name.startswith(nome_modelo):
                     return spacy.load(subdir)
-            raise Exception(f"Modelo '{nome_modelo}' encontrado mas sem versão válida")
+            raise RuntimeError(f"Modelo '{nome_modelo}' encontrado mas sem versão válida")
         else:
-            raise Exception(f"Modelo '{nome_modelo}' não encontrado no executável")
+            raise RuntimeError(f"Modelo '{nome_modelo}' não encontrado no executável")
     else:
         # Em desenvolvimento, carrega normalmente
         return spacy.load(nome_modelo)
