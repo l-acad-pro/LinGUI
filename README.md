@@ -1,4 +1,4 @@
-# PLN-LEA
+# LinGUI
 
 Software de tarefas básicas de Processamento de Linguagem Natural (PLN) com interface gráfica (Tkinter/ttkbootstrap), integrando NLTK, spaCy e consultas à Wikipedia.
 
@@ -6,20 +6,18 @@ Este trabalho se trata de um pré-requisito para a obtenção do título em Bach
 
 ## Visão 
 - Consulta e extração de conteúdo da Wikipedia
-- Corpora para testes em inglês e português
+- Corpora para testes em inglês, português, francês e espanhol
 - Tokenização de palavras e frases
-- Lematização e etiquetagem morfossintática
+- Lematização, etiquetagem morfossintática (POS Tagging), análise morfológica e Reconhecimento de Entidades Nomeadas (NER)
 - Análise de sentimentos
-
-
 
 ## Características
 - Foi criado com Python na versão 3.12.8 isolado em um ambiente virtual usando `venv`
 - Bibliotecas padrão do Python: `tkinter`, `sys`, `os`, `subprocess`,`configparses`,`re`, `csv`, `json`
 - Bibliotecas externas: `nltk`, `spacy`, `ttkbootstrap`, `wikipedia-api`, `spacytextblob`
 - Modelos spaCy: `pt_core_news_sm`, `en_core_web_sm`, `fr_core_news_sm`, `es_core_news_sm`
-- Pacotes NLTK: `punkt`, `stopwords`, `machado`, `gutenberg`
-- Bibliotecas usadas fora do código: `pipreqs` e `pyinstaller`
+- Pacotes NLTK: `punkt-tab`, `stopwords`, `machado`, `gutenberg`, `europarl_raw` e `udhr2`
+- Bibliotecas usadas fora do código: `pipreqs` e `pyinstaller` 
 
 ## Instalação
 ```bash
@@ -42,7 +40,7 @@ python main.py
 ## Empacotamento (PyInstaller)
 ```bash
 # Gerar executável único
-pyinstaller PLN_LEA.spec
+pyinstaller LinGUI.spec
 ```
 
 ## Estrutura
@@ -50,16 +48,17 @@ pyinstaller PLN_LEA.spec
 PLN_LEA/
 ├─ main.py
 ├─ modulos/
-│  ├─ baixar_modelo_spacy.py
+│  ├─ configuração.py
 │  ├─ ferramentas_nltk.py
 │  ├─ ferramentas_spacy.py
+│  ├─ idiomas.py
 │  └─ utils.py
 └─ README.md
 ```
 
 ## Observações
 - O projeto foi pensado para uso acadêmico e demonstração de técnicas de PLN.
-- Para portabilidade, recomenda-se empacotar os modelos spaCy e dados necessários via `PLN_LEA.spec`.
+- Para portabilidade, recomenda-se empacotar os modelos spaCy e dados necessários via `LinGUI.spec`.
 
 ## Créditos
 - Universidade de Brasília (UnB)

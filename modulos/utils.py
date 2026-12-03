@@ -25,6 +25,13 @@ def centralizar_janela_p(janela, escala):
     y = (altura_tela // 2) - (altura_janela // 2)
     
     janela.geometry(f"{largura_janela}x{altura_janela}+{x}+{y}")
+    janela.update_idletasks()
+
+    margem_x = janela.winfo_rootx() - janela.winfo_x()
+    margem_y = janela.winfo_rooty() - janela.winfo_y()
+    x -= margem_x
+    y -= margem_y
+    janela.geometry(f"{largura_janela}x{altura_janela}+{x}+{y}")
 
 
 def dimensionar_modal(modal, proporcao=0.5):
@@ -43,5 +50,7 @@ def centralizar_modal(modal):
     modal.update_idletasks()
     x = pai.winfo_rootx() + (pai.winfo_width() - modal.winfo_width()) // 2
     y = pai.winfo_rooty() + (pai.winfo_height() - modal.winfo_height()) // 2
-    modal.geometry(f"+{x}+{y}")
+    margem_x = modal.winfo_rootx() - modal.winfo_x()
+    margem_y = modal.winfo_rooty() - modal.winfo_y()
+    modal.geometry(f"+{x - margem_x}+{y - margem_y}")
 

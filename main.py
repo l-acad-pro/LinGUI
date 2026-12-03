@@ -13,11 +13,14 @@ import tkinter.ttk as tk2
 import csv
 import json
 import ttkbootstrap as tb
-from modulos import ferramentas_nltk, ferramentas_spacy, configuracao, recursos
+from modulos import configuracao, recursos
 from modulos.utils import *
 
-# Configura NLTK para funcionar com PyInstaller
-recursos.configurar_nltk_data()
+ferramentas_nltk = None
+ferramentas_spacy = None
+_modulos_nlp_prontos = False
+_carregamento_nlp_ativo = False
+_acoes_apos_carregamento_nlp = []
 
 # ===== CONFIGURAÇÕES GLOBAIS =====
 AGENTE_USUARIO = None
@@ -30,12 +33,11 @@ pln_spacy = None
 texto_foi_limpo_entrada = False
 texto_foi_limpo_resumo = False
 texto_foi_limpo_conteudo = False
-texto_antes_limpar_entrada = None
-texto_antes_limpar_resumo = None
-texto_antes_limpar_conteudo = None
-limite_inicio = None
-limite_fim = None
-texto_original = None
+estado_transformacoes_texto = {
+    "entrada": [],
+    "resumo": [],
+    "conteudo": [],
+}
 spacy_scrollbar_x = None
 spacy_scrollbar_y = None
 spacy_scrollbar_x_overflow = False
@@ -602,6 +604,12 @@ def abrir_janela_configurar_wikipedia(
 
 def abrir_janela_selecionar_modelo(janela_pai):
     """Abre a janela para selecionar um modelo spaCy instalado."""
+    if not _modulos_nlp_prontos:
+        executar_apos_carregamento_nlp(
+            lambda: abrir_janela_selecionar_modelo(janela_pai)
+        )
+        return
+
     janela = tk.Toplevel(janela_pai)
     janela.title("Selecionar Modelo spaCy")
     janela.transient(janela_pai)
@@ -689,29 +697,25 @@ def ocultar_etqs_sentimento():
         pass
 
 def resetar_estado_texto(aba="entrada"):
-    """Reseta o estado de limpeza e limites de texto para uma aba específica ou todas"""
+    """Reseta as transformações para uma aba específica ou para todas."""
     global texto_foi_limpo_entrada, texto_foi_limpo_resumo, texto_foi_limpo_conteudo
-    global texto_antes_limpar_entrada, texto_antes_limpar_resumo, texto_antes_limpar_conteudo
-    global limite_inicio, limite_fim, texto_original
-    
-    limite_inicio = None
-    limite_fim = None
-    texto_original = None
-    
+
+    alvos = ("entrada", "resumo", "conteudo") if aba == "todas" else (aba,)
+    for alvo in alvos:
+        if alvo in estado_transformacoes_texto:
+            estado_transformacoes_texto[alvo].clear()
+
     try:
-        if aba == "entrada" or aba == "todas":
+        if "entrada" in alvos:
             texto_foi_limpo_entrada = False
-            texto_antes_limpar_entrada = None
             texto_btn_limpar.config(text="Limpar Texto", command=limpar_texto)
             texto_btn_limitar.config(text="Limitar Caracteres", command=definir_limites_caracteres)
-        if aba == "resumo" or aba == "todas":
+        if "resumo" in alvos:
             texto_foi_limpo_resumo = False
-            texto_antes_limpar_resumo = None
             wk_btn_limpar_resumo.config(text="Limpar Texto", command=limpar_texto)
             wk_btn_limitar_resumo.config(text="Limitar Caracteres", command=definir_limites_caracteres)
-        if aba == "conteudo" or aba == "todas":
+        if "conteudo" in alvos:
             texto_foi_limpo_conteudo = False
-            texto_antes_limpar_conteudo = None
             wk_btn_limpar_conteudo.config(text="Limpar Texto", command=limpar_texto)
             wk_btn_limitar_conteudo.config(text="Limitar Caracteres", command=definir_limites_caracteres)
     except NameError:
@@ -725,7 +729,7 @@ def atualizar_estado_rd_frases(event=None):
     """Atualiza o estado do radiobutton 'Tokenizar em frases' baseado na aba/sub-aba ativa"""
     try:
         aba_atual = texto_notebook.select()
-        if aba_atual == str(frame_texto):
+        if aba_atual == str(tab_entrada):
             # Aba Entrada
             if texto_foi_limpo_entrada:
                 mc_rd_frases.config(state='disabled')
@@ -774,122 +778,178 @@ def atualizar_contador_texto(event=None):
         resetar_estado_texto("entrada")
 
 
+def _widget_para_alvo_texto(alvo):
+    if alvo == "entrada":
+        return frame_texto
+    if alvo == "resumo":
+        return wk_text_resumo
+    return wk_text_conteudo
+
+
+def _alvo_texto_ativo():
+    if texto_notebook.select() == str(tab_entrada):
+        return "entrada", frame_texto
+    if wiki_sub_notebook.select() == str(tab_resumo):
+        return "resumo", wk_text_resumo
+    return "conteudo", wk_text_conteudo
+
+
+def _ler_texto_widget(widget):
+    return widget.get("1.0", "end-1c")
+
+
+def _escrever_texto_widget(widget, conteudo):
+    estava_desabilitado = widget.cget("state") == "disabled"
+    if estava_desabilitado:
+        widget.config(state="normal")
+    widget.delete("1.0", tk.END)
+    widget.insert("1.0", conteudo)
+    if estava_desabilitado:
+        widget.config(state="disabled")
+
+
+def _atualizar_botoes_transformacao(alvo):
+    operacoes = [tipo for tipo, _ in estado_transformacoes_texto[alvo]]
+    limpeza_ativa = "limpeza" in operacoes
+    limite_ativo = "limite" in operacoes
+    botoes = {
+        "entrada": (texto_btn_limpar, texto_btn_limitar),
+        "resumo": (wk_btn_limpar_resumo, wk_btn_limitar_resumo),
+        "conteudo": (wk_btn_limpar_conteudo, wk_btn_limitar_conteudo),
+    }
+    botao_limpeza, botao_limite = botoes[alvo]
+    botao_limpeza.config(
+        text="Remover Limpeza" if limpeza_ativa else "Limpar Texto",
+        command=(
+            (lambda alvo=alvo: restaurar_texto(alvo))
+            if limpeza_ativa
+            else limpar_texto
+        ),
+    )
+    botao_limite.config(
+        text="Texto Original" if limite_ativo else "Limitar Caracteres",
+        command=(
+            (lambda alvo=alvo: resetar_limites(alvo))
+            if limite_ativo
+            else definir_limites_caracteres
+        ),
+    )
+
+    global texto_foi_limpo_entrada, texto_foi_limpo_resumo, texto_foi_limpo_conteudo
+    if alvo == "entrada":
+        texto_foi_limpo_entrada = limpeza_ativa
+    elif alvo == "resumo":
+        texto_foi_limpo_resumo = limpeza_ativa
+    else:
+        texto_foi_limpo_conteudo = limpeza_ativa
+
+
+def _restaurar_transformacao(alvo, tipo):
+    operacoes = estado_transformacoes_texto[alvo]
+    indice = next(
+        (i for i in range(len(operacoes) - 1, -1, -1) if operacoes[i][0] == tipo),
+        None,
+    )
+    if indice is None:
+        return
+
+    conteudo_anterior = operacoes[indice][1]
+    del operacoes[indice:]
+    _escrever_texto_widget(_widget_para_alvo_texto(alvo), conteudo_anterior)
+    _atualizar_botoes_transformacao(alvo)
+    if alvo == "entrada":
+        atualizar_contador_texto()
+    else:
+        atualizar_contador_wk()
+    atualizar_estado_rd_frases()
+
+
 def definir_limites_caracteres():
-    """Abre diálogo para definir limites de caracteres para processamento"""
-    global limite_inicio, limite_fim, texto_original
-    
-    aba_atual = texto_notebook.select()
-    if aba_atual == str(frame_texto):
-        conteudo = texto_text.get("1.0", tk.END).strip()
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            conteudo = wk_text_resumo.get("1.0", tk.END).strip()
-        else:
-            conteudo = wk_text_conteudo.get("1.0", tk.END).strip()
-    
+    """Abre um modal para selecionar o intervalo de caracteres do texto."""
+    alvo, widget = _alvo_texto_ativo()
+    conteudo = _ler_texto_widget(widget)
     if not conteudo:
-        messagebox.showwarning("Texto vazio", "Não há texto para definir limites.", parent=janela_principal)
+        messagebox.showwarning(
+            "Texto vazio",
+            "Não há texto para definir limites.",
+            parent=janela_principal,
+        )
         return
-    
-    texto_original = conteudo
-    total_chars = len(conteudo)
-    
-    inicio = simpledialog.askinteger(
-        "Limitador de Caracteres",
-        f"Texto possui {total_chars} caracteres.\n\nEm qual caractere o texto deve COMEÇAR?\n(Digite 0 ou 1 para começar do início)",
-        parent=janela_principal,
-        minvalue=0,
-        maxvalue=total_chars
-    )
-    
-    if inicio is None:
-        return
-    
-    inicio = max(0, inicio - 1) if inicio > 0 else 0
-    
-    fim = simpledialog.askinteger(
-        "Limitador de Caracteres",
-        f"Em qual caractere o texto deve TERMINAR?\n(Digite {total_chars} para ir até o final)",
-        parent=janela_principal,
-        minvalue=inicio + 1,
-        maxvalue=total_chars
-    )
-    
-    if fim is None:
-        return
-    
-    limite_inicio = inicio
-    limite_fim = fim
-    fragmento = conteudo[inicio:fim]
-    
-    if aba_atual == str(frame_texto):
-        texto_text.delete("1.0", tk.END)
-        texto_text.insert(tk.END, fragmento)
-        atualizar_contador_texto()
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            wk_text_resumo.config(state='normal')
-            wk_text_resumo.delete("1.0", tk.END)
-            wk_text_resumo.insert(tk.END, fragmento)
-            wk_text_resumo.config(state='disabled')
-            atualizar_contador_wk()
+
+    modal = tk.Toplevel(janela_principal)
+    modal.title("Limitar Caracteres")
+    modal.transient(janela_principal)
+    modal.grab_set()
+
+    total_caracteres = len(conteudo)
+    tk2.Label(
+        modal,
+        text=f"Caractere inicial (1 a {total_caracteres}; vazio = início):",
+    ).pack(anchor="w", padx=12, pady=(12, 4))
+    entrada_inicio = tk2.Entry(modal)
+    entrada_inicio.pack(fill="x", padx=12)
+
+    tk2.Label(
+        modal,
+        text=f"Caractere final (1 a {total_caracteres}; vazio = fim):",
+    ).pack(anchor="w", padx=12, pady=(10, 4))
+    entrada_fim = tk2.Entry(modal)
+    entrada_fim.pack(fill="x", padx=12)
+
+    botoes = tk2.Frame(modal)
+    botoes.pack(fill="x", padx=12, pady=12)
+
+    def aplicar_limites():
+        inicio_informado = entrada_inicio.get().strip()
+        fim_informado = entrada_fim.get().strip()
+        try:
+            inicio_valor = 1 if not inicio_informado else int(inicio_informado)
+            inicio = inicio_valor - 1
+            fim = total_caracteres if not fim_informado else int(fim_informado)
+        except ValueError:
+            messagebox.showerror(
+                "Valor inválido",
+                "Informe números inteiros ou deixe o campo vazio.",
+                parent=modal,
+            )
+            return
+
+        if (
+            inicio_valor < 1
+            or inicio_valor > total_caracteres
+            or inicio >= total_caracteres
+            or fim < 1
+            or fim > total_caracteres
+            or inicio >= fim
+        ):
+            messagebox.showerror(
+                "Intervalo inválido",
+                f"Informe um intervalo válido entre 1 e {total_caracteres}.",
+                parent=modal,
+            )
+            return
+
+        estado_transformacoes_texto[alvo].append(("limite", conteudo))
+        _escrever_texto_widget(widget, conteudo[inicio:fim])
+        _atualizar_botoes_transformacao(alvo)
+        if alvo == "entrada":
+            atualizar_contador_texto()
         else:
-            wk_text_conteudo.config(state='normal')
-            wk_text_conteudo.delete("1.0", tk.END)
-            wk_text_conteudo.insert(tk.END, fragmento)
-            wk_text_conteudo.config(state='disabled')
             atualizar_contador_wk()
-    
-    texto_btn_limitar.config(text="Remover Limites", command=resetar_limites)
-    wk_btn_limitar_resumo.config(text="Remover Limites", command=resetar_limites)
-    wk_btn_limitar_conteudo.config(text="Remover Limites", command=resetar_limites)
-    
-    messagebox.showinfo(
-        "Limites Aplicados",
-        f"O texto foi limitado:\n\nInício: caractere {inicio + 1}\nFim: caractere {fim}\nTotal: {fim - inicio} caracteres",
-        parent=janela_principal
+        modal.destroy()
+
+    tk2.Button(botoes, text="Aplicar", command=aplicar_limites).pack(
+        side="left", padx=(0, 6)
     )
+    tk2.Button(botoes, text="Cancelar", command=modal.destroy).pack(side="left")
+    centralizar_modal(modal, janela_principal)
 
 
-def resetar_limites():
-    """Remove os limites de caracteres e restaura o texto original"""
-    global limite_inicio, limite_fim, texto_original
-    
-    if texto_original is None:
-        messagebox.showwarning("Sem texto original", "Não há texto original para restaurar.", parent=janela_principal)
-        return
-    
-    aba_atual = texto_notebook.select()
-    if aba_atual == str(frame_texto):
-        texto_text.delete("1.0", tk.END)
-        texto_text.insert(tk.END, texto_original)
-        atualizar_contador_texto()
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            wk_text_resumo.config(state='normal')
-            wk_text_resumo.delete("1.0", tk.END)
-            wk_text_resumo.insert(tk.END, texto_original)
-            wk_text_resumo.config(state='disabled')
-            atualizar_contador_wk()
-        else:
-            wk_text_conteudo.config(state='normal')
-            wk_text_conteudo.delete("1.0", tk.END)
-            wk_text_conteudo.insert(tk.END, texto_original)
-            wk_text_conteudo.config(state='disabled')
-            atualizar_contador_wk()
-    
-    limite_inicio = None
-    limite_fim = None
-    texto_original = None
-    
-    texto_btn_limitar.config(text="Limitar Caracteres", command=definir_limites_caracteres)
-    wk_btn_limitar_resumo.config(text="Limitar Caracteres", command=definir_limites_caracteres)
-    wk_btn_limitar_conteudo.config(text="Limitar Caracteres", command=definir_limites_caracteres)
-    
-    messagebox.showinfo("Limites Removidos", "Os limites de caracteres foram removidos.\nO texto completo será processado.", parent=janela_principal)
+def resetar_limites(alvo=None):
+    """Restaura o conteúdo anterior à limitação de caracteres."""
+    if alvo is None:
+        alvo, _ = _alvo_texto_ativo()
+    _restaurar_transformacao(alvo, "limite")
 
 
 def atualizar_contador_wk(event=None):
@@ -933,9 +993,10 @@ def abrir_arquivo():
         messagebox.showerror("Erro ao abrir", f"Não foi possível abrir o arquivo:\n{e}")
         return
 
-    texto_notebook.select(frame_texto)
-    texto_text.delete("1.0", tk.END)
-    texto_text.insert(tk.END, conteudo)
+    texto_notebook.select(tab_entrada)
+    resetar_estado_texto("entrada")
+    frame_texto.delete("1.0", tk.END)
+    frame_texto.insert(tk.END, conteudo)
     atualizar_contador_texto()
 
 
@@ -1069,7 +1130,16 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
     Args:
         forcar_tokenizacao_simples: Se True, ignora opções avançadas do spaCy
     """
-    global limite_inicio, limite_fim, spacy_processado_completo, spacy_dados_processados
+    global spacy_processado_completo, spacy_dados_processados
+
+    if not _modulos_nlp_prontos:
+        executar_apos_carregamento_nlp(
+            lambda: processar_tokenizacao(forcar_tokenizacao_simples)
+        )
+        return
+
+    assert ferramentas_nltk is not None
+    assert ferramentas_spacy is not None
     
     if pln_spacy is None:
         messagebox.showwarning(
@@ -1079,23 +1149,12 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
         )
         return
     
-    aba_atual = texto_notebook.select()
-    
-    if aba_atual == str(frame_texto):
-        texto = texto_text.get("1.0", tk.END).strip()
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            texto = wk_text_resumo.get("1.0", tk.END).strip()
-        else:
-            texto = wk_text_conteudo.get("1.0", tk.END).strip()
+    _, widget_texto = _alvo_texto_ativo()
+    texto = widget_texto.get("1.0", tk.END).strip()
     
     if not texto:
         messagebox.showwarning("Texto vazio", "Não há texto para processar. Insira um texto ou busque na Wikipedia.", parent=janela_principal)
         return
-    
-    if limite_inicio is not None and limite_fim is not None:
-        texto = texto[limite_inicio:limite_fim]
     
     erros = []
     total_nltk = 0
@@ -1349,6 +1408,12 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
 
 def analisar_sentimento():
     """Analisa o sentimento do texto usando spacytextblob"""
+    if not _modulos_nlp_prontos:
+        executar_apos_carregamento_nlp(analisar_sentimento)
+        return
+
+    assert ferramentas_spacy is not None
+
     if pln_spacy is None:
         messagebox.showwarning(
             "Modelo não carregado",
@@ -1357,16 +1422,8 @@ def analisar_sentimento():
         )
         return
     
-    aba_atual = texto_notebook.select()
-    
-    if aba_atual == str(frame_texto):
-        texto = texto_text.get("1.0", tk.END).strip()
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            texto = wk_text_resumo.get("1.0", tk.END).strip()
-        else:
-            texto = wk_text_conteudo.get("1.0", tk.END).strip()
+    _, widget_texto = _alvo_texto_ativo()
+    texto = widget_texto.get("1.0", tk.END).strip()
     
     if not texto:
         messagebox.showwarning("Texto vazio", "Não há texto para analisar. Insira um texto ou busque na Wikipedia.", parent=janela_principal)
@@ -1394,12 +1451,27 @@ def analisar_sentimento():
 
 def carregar_texto_corpus(texto, corpus_nome, arquivo):
     """Callback para carregar texto de corpus no widget Text"""
-    texto_notebook.select(frame_texto)
-    texto_text.delete("1.0", tk.END)
-    texto_text.insert(tk.END, texto)
+    texto_notebook.select(tab_entrada)
+    resetar_estado_texto("entrada")
+    frame_texto.delete("1.0", tk.END)
+    frame_texto.insert(tk.END, texto)
     atualizar_contador_texto()
     
     messagebox.showinfo("Corpus carregado", f"Texto carregado com sucesso!\n\nCorpus: {corpus_nome}\nArquivo: {arquivo}", parent=janela_principal)
+
+
+def abrir_seletor_corpora(event=None):
+    if not _modulos_nlp_prontos:
+        executar_apos_carregamento_nlp(abrir_seletor_corpora)
+        return
+
+    assert ferramentas_nltk is not None
+    ferramentas_nltk.janela_selecionar_corpora(
+        janela_principal,
+        carregar_texto_corpus,
+        ctrl_tamanho[tamanho_widgets_salvo],
+        ctrl_tamanho[tamanho_texto_salvo],
+    )
 
 
 
@@ -1761,6 +1833,64 @@ estilo.configure(".")
 
 centralizar_janela_p(janela_principal, 0.8)
 
+
+def _carregar_modulos_nlp():
+    global ferramentas_nltk, ferramentas_spacy, _modulos_nlp_prontos
+    global _carregamento_nlp_ativo, pln_spacy
+
+    try:
+        recursos.configurar_nltk_data()
+        from modulos import ferramentas_nltk as modulo_nltk
+        from modulos import ferramentas_spacy as modulo_spacy
+    except Exception as erro:
+        _carregamento_nlp_ativo = False
+        _acoes_apos_carregamento_nlp.clear()
+        janela_principal.title("LinGUI")
+        messagebox.showerror(
+            "Erro ao carregar recursos de PLN",
+            f"Não foi possível carregar os módulos de processamento:\n{erro}",
+            parent=janela_principal,
+        )
+        return
+
+    ferramentas_nltk = modulo_nltk
+    ferramentas_spacy = modulo_spacy
+    _modulos_nlp_prontos = True
+
+    if modelo_spacy:
+        try:
+            pln_spacy = recursos.carregar_modelo_spacy(modelo_spacy)
+        except Exception as erro:
+            messagebox.showerror(
+                "Erro ao carregar modelo spaCy",
+                f"Não foi possível carregar o modelo '{modelo_spacy}':\n{erro}",
+                parent=janela_principal,
+            )
+
+    _carregamento_nlp_ativo = False
+    janela_principal.title("LinGUI")
+    acoes_pendentes = _acoes_apos_carregamento_nlp.copy()
+    _acoes_apos_carregamento_nlp.clear()
+    for acao in acoes_pendentes:
+        acao()
+
+
+def executar_apos_carregamento_nlp(acao):
+    global _carregamento_nlp_ativo
+
+    if _modulos_nlp_prontos:
+        acao()
+        return
+
+    _acoes_apos_carregamento_nlp.append(acao)
+    if _carregamento_nlp_ativo:
+        return
+
+    _carregamento_nlp_ativo = True
+    janela_principal.title("LinGUI - carregando recursos de PLN...")
+    janela_principal.after_idle(_carregar_modulos_nlp)
+
+
 def carregar_configuracoes_salvas():
     """Carrega as configurações salvas e aplica ao programa"""
     global AGENTE_USUARIO, wiki_idioma, wiki, idioma
@@ -1789,12 +1919,7 @@ def carregar_configuracoes_salvas():
     if AGENTE_USUARIO and wiki_idioma:
         wiki = wikipediaapi.Wikipedia(language=wiki_idioma, user_agent=AGENTE_USUARIO)
     
-    if config['spacy_modelo']:
-        try:
-            pln_spacy = recursos.carregar_modelo_spacy(config['spacy_modelo'])
-            modelo_spacy = config['spacy_modelo']
-        except Exception as e:
-            print(f"Erro ao carregar modelo spaCy salvo: {e}")
+    modelo_spacy = config['spacy_modelo'] or None
 
 
 carregar_configuracoes_salvas()
@@ -1943,8 +2068,12 @@ menu_arquivo.add_command(label=texto_menu("sair"), accelerator="Alt+F4", command
 barra_menu.add_cascade(label=texto_menu("arquivo"), menu=menu_arquivo, underline=0)
 
 menu_corpora = tk.Menu(barra_menu, tearoff=0)
-menu_corpora.add_command(label=texto_menu("selecionar_corpus"), accelerator="Alt+C", command=lambda: ferramentas_nltk.janela_selecionar_corpora(janela_principal, carregar_texto_corpus))
-janela_principal.bind("<Alt-c>", lambda event: ferramentas_nltk.janela_selecionar_corpora(janela_principal, carregar_texto_corpus))
+menu_corpora.add_command(
+    label=texto_menu("selecionar_corpus"),
+    accelerator="Alt+C",
+    command=abrir_seletor_corpora,
+)
+janela_principal.bind("<Alt-c>", abrir_seletor_corpora)
 barra_menu.add_cascade(label=texto_menu("corpora"), menu=menu_corpora, underline=0)
 
 menu_config = tk.Menu(barra_menu, tearoff=0)
@@ -2005,6 +2134,7 @@ etiquetar_spacy = tk.BooleanVar(value=False)
 morfologia_spacy = tk.BooleanVar(value=False)
 entidades_nomeadas_spacy = tk.BooleanVar(value=False)
 stopwords_personalizadas = set()
+stopwords_personalizadas_texto = ""
 
 
 def opcoes_spacy_selecionadas():
@@ -2103,12 +2233,36 @@ def atualizar_visibilidade_idioma():
         frm_stop_personalizadas.pack_forget()
 
 def janela_stopwords_personalizadas():
+    def carregar_arquivo_stopwords():
+        caminho = filedialog.askopenfilename(
+            title="Selecionar arquivo de stopwords",
+            filetypes=[("Arquivos de texto", "*.txt")],
+            parent=janela_stopwords,
+        )
+        if not caminho:
+            return
+
+        try:
+            with open(caminho, "r", encoding="utf-8") as arquivo:
+                conteudo = arquivo.read()
+        except (OSError, UnicodeError) as erro:
+            messagebox.showerror(
+                "Erro ao carregar arquivo",
+                f"Não foi possível ler o arquivo:\n{erro}",
+                parent=janela_stopwords,
+            )
+            return
+
+        js_text.delete("1.0", tk.END)
+        js_text.insert("1.0", conteudo)
+
     def ao_fechar_stopwords():
         """Callback para fechar a janela de stopwords personalizadas"""
-        global stopwords_personalizadas
+        global stopwords_personalizadas, stopwords_personalizadas_texto
 
-        conteudo = js_text.get("1.0", "end").strip()
-        if conteudo:
+        conteudo = js_text.get("1.0", "end-1c")
+        stopwords_personalizadas_texto = conteudo
+        if conteudo.strip():
             stopwords_personalizadas = {
                 palavra.casefold()
                 for palavra in conteudo.replace(",", " ").split()
@@ -2125,18 +2279,31 @@ def janela_stopwords_personalizadas():
 
     js_etq = tk2.Label(janela_stopwords, text="Digite suas stopwords personalizadas separadas por \nvírgula, espaço ou quebra de linha:", justify="center")
     js_etq.pack(pady=10, padx=10)
-    js_btn_arquivo = tk2.Button(janela_stopwords, text="Carregar de arquivo", command=lambda: ferramentas_nltk.carregar_stopwords_personalizadas_arquivo(js_text, janela_stopwords))
+    js_btn_arquivo = tk2.Button(
+        janela_stopwords,
+        text="Carregar de arquivo",
+        command=carregar_arquivo_stopwords,
+    )
     js_btn_arquivo.pack(pady=5)
     js_btn_adcnr = tk2.Button(janela_stopwords, text="Adicionar Stopwords", command=ao_fechar_stopwords)
     js_btn_adcnr.pack(side=tk.BOTTOM, padx=10, pady=5)
     js_text = tk.Text(janela_stopwords, wrap=tk.WORD)
     js_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+    if stopwords_personalizadas_texto:
+        js_text.insert("1.0", stopwords_personalizadas_texto)
     brlg_y(js_text)
 
+    janela_stopwords.protocol("WM_DELETE_WINDOW", ao_fechar_stopwords)
     dimensionar_modal(janela_stopwords, 0.5)
     centralizar_modal(janela_stopwords)
 
 def lista_stopwords(idioma):
+    if not _modulos_nlp_prontos:
+        executar_apos_carregamento_nlp(lambda: lista_stopwords(idioma))
+        return
+
+    assert ferramentas_nltk is not None
+
     modelos_spacy = {
         "portuguese": "pt_core_news_sm",
         "english": "en_core_web_sm",
@@ -2544,113 +2711,75 @@ texto_etq_contador = tk2.Label(tab_entrada, text="Caracteres: 0")
 
 
 def limpar_texto():
-    """Remove pontuação e converte para minúsculas"""
-    global texto_foi_limpo_entrada, texto_foi_limpo_resumo, texto_foi_limpo_conteudo
-    global texto_antes_limpar_entrada, texto_antes_limpar_resumo, texto_antes_limpar_conteudo
-    
-    aba_atual = texto_notebook.select()
-    if aba_atual == str(frame_texto):
-        widget_texto = texto_text
-        conteudo = widget_texto.get("1.0", tk.END).strip()
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            widget_texto = wk_text_resumo
-        else:
-            widget_texto = wk_text_conteudo
-        widget_texto.config(state='normal')
-        conteudo = widget_texto.get("1.0", tk.END).strip()
-    
-    if not conteudo:
-        if aba_atual != str(frame_texto):
-            widget_texto.config(state='disabled')
-        messagebox.showwarning("Texto vazio", "Não há texto para limpar.", parent=janela_principal)
+    """Abre opções para limpar o texto da aba ativa."""
+    alvo, widget = _alvo_texto_ativo()
+    if not _ler_texto_widget(widget).strip():
+        messagebox.showwarning(
+            "Texto vazio",
+            "Não há texto para limpar.",
+            parent=janela_principal,
+        )
         return
-    
-    confirmar = messagebox.askyesno(
-        "Confirmar limpeza",
-        "A limpeza removerá todos os sinais de pontuação e deixará todas as letras em minúsculas.\n\nDeseja continuar?",
-        parent=janela_principal
-    )
-    if not confirmar:
-        if aba_atual != str(frame_texto):
-            widget_texto.config(state='disabled')
-        return
-    
-    texto_antes_limpar_atual = conteudo
-    sem_pontuacao = re.sub(r"[^\w\s]", "", conteudo)
-    resultado = sem_pontuacao.lower()
-    widget_texto.delete("1.0", tk.END)
-    widget_texto.insert(tk.END, resultado)
 
-    if aba_atual != str(frame_texto):
-        widget_texto.config(state='disabled')
-    
-    if aba_atual == str(frame_texto):
-        texto_foi_limpo_entrada = True
-        texto_antes_limpar_entrada = texto_antes_limpar_atual
-        atualizar_contador_texto()
-        texto_btn_limpar.config(text="Restaurar Texto", command=restaurar_texto)
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            texto_foi_limpo_resumo = True
-            texto_antes_limpar_resumo = texto_antes_limpar_atual
-            atualizar_contador_resumo()
-            wk_btn_limpar_resumo.config(text="Restaurar Texto", command=restaurar_texto)
-        else:
-            texto_foi_limpo_conteudo = True
-            texto_antes_limpar_conteudo = texto_antes_limpar_atual
-            atualizar_contador_conteudo()
-            wk_btn_limpar_conteudo.config(text="Restaurar Texto", command=restaurar_texto)
-    
-    atualizar_estado_rd_frases()
+    modal = tk.Toplevel(janela_principal)
+    modal.title("Limpar Texto")
+    modal.transient(janela_principal)
+    modal.grab_set()
 
+    remover_pontuacao = tk.BooleanVar(value=False)
+    converter_minusculas = tk.BooleanVar(value=False)
+    tk2.Checkbutton(
+        modal,
+        text="Remover sinais de pontuação",
+        variable=remover_pontuacao,
+    ).pack(anchor="w", padx=12, pady=(12, 4))
+    tk2.Checkbutton(
+        modal,
+        text="Deixar todo o texto em letras minúsculas",
+        variable=converter_minusculas,
+    ).pack(anchor="w", padx=12, pady=4)
 
-def restaurar_texto():
-    """Restaura o texto antes da limpeza"""
-    global texto_foi_limpo_entrada, texto_foi_limpo_resumo, texto_foi_limpo_conteudo
-    global texto_antes_limpar_entrada, texto_antes_limpar_resumo, texto_antes_limpar_conteudo
-    
-    aba_atual = texto_notebook.select()
-    if aba_atual == str(frame_texto):
-        if texto_antes_limpar_entrada is None:
-            messagebox.showwarning("Sem texto original", "Não há texto original para restaurar.", parent=janela_principal)
+    botoes = tk2.Frame(modal)
+    botoes.pack(fill="x", padx=12, pady=12)
+
+    def aplicar_limpeza():
+        if not remover_pontuacao.get() and not converter_minusculas.get():
+            messagebox.showwarning(
+                "Nenhuma opção selecionada",
+                "Selecione ao menos uma opção para aplicar.",
+                parent=modal,
+            )
             return
-        texto_text.delete("1.0", tk.END)
-        texto_text.insert(tk.END, texto_antes_limpar_entrada)
-        atualizar_contador_texto()
-        texto_foi_limpo_entrada = False
-        texto_antes_limpar_entrada = None
-        texto_btn_limpar.config(text="Limpar Texto", command=limpar_texto)
-    else:
-        sub_aba = wiki_sub_notebook.select()
-        if sub_aba == str(tab_resumo):
-            if texto_antes_limpar_resumo is None:
-                messagebox.showwarning("Sem texto original", "Não há texto original para restaurar.", parent=janela_principal)
-                return
-            wk_text_resumo.config(state='normal')
-            wk_text_resumo.delete("1.0", tk.END)
-            wk_text_resumo.insert(tk.END, texto_antes_limpar_resumo)
-            wk_text_resumo.config(state='disabled')
-            atualizar_contador_resumo()
-            texto_foi_limpo_resumo = False
-            texto_antes_limpar_resumo = None
-            wk_btn_limpar_resumo.config(text="Limpar Texto", command=limpar_texto)
+
+        conteudo = _ler_texto_widget(widget)
+        resultado = conteudo
+        if remover_pontuacao.get():
+            resultado = re.sub(r"[^\w\s]", "", resultado)
+        if converter_minusculas.get():
+            resultado = resultado.lower()
+
+        estado_transformacoes_texto[alvo].append(("limpeza", conteudo))
+        _escrever_texto_widget(widget, resultado)
+        _atualizar_botoes_transformacao(alvo)
+        if alvo == "entrada":
+            atualizar_contador_texto()
         else:
-            if texto_antes_limpar_conteudo is None:
-                messagebox.showwarning("Sem texto original", "Não há texto original para restaurar.", parent=janela_principal)
-                return
-            wk_text_conteudo.config(state='normal')
-            wk_text_conteudo.delete("1.0", tk.END)
-            wk_text_conteudo.insert(tk.END, texto_antes_limpar_conteudo)
-            wk_text_conteudo.config(state='disabled')
-            atualizar_contador_conteudo()
-            texto_foi_limpo_conteudo = False
-            texto_antes_limpar_conteudo = None
-            wk_btn_limpar_conteudo.config(text="Limpar Texto", command=limpar_texto)
-    
-    atualizar_estado_rd_frases()
+            atualizar_contador_wk()
+        atualizar_estado_rd_frases()
+        modal.destroy()
+
+    tk2.Button(botoes, text="Aplicar", command=aplicar_limpeza).pack(
+        side="left", padx=(0, 6)
+    )
+    tk2.Button(botoes, text="Cancelar", command=modal.destroy).pack(side="left")
+    centralizar_modal(modal, janela_principal)
+
+
+def restaurar_texto(alvo=None):
+    """Restaura o conteúdo anterior à limpeza."""
+    if alvo is None:
+        alvo, _ = _alvo_texto_ativo()
+    _restaurar_transformacao(alvo, "limpeza")
 
 
 # Botões da aba Entrada

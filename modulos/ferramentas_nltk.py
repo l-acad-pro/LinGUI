@@ -128,19 +128,23 @@ def verificar_corpora_disponiveis():
         'udhr2': {'disponivel': False, 'textos': []}
     }
     
-    try:
-        arquivos_espanhol = [
-            f'es/{arquivo}' for arquivo in europarl_raw.spanish.fileids()
-        ]
-        arquivos_frances = [
-            f'fr/{arquivo}' for arquivo in europarl_raw.french.fileids()
-        ]
-        info_corpora['europarl_raw']['textos'] = (
-            arquivos_espanhol + arquivos_frances
+    idiomas_europarl = {
+        'en': 'english',
+        'pt': 'portuguese',
+        'fr': 'french',
+        'es': 'spanish',
+    }
+    for codigo, nome_idioma in idiomas_europarl.items():
+        try:
+            arquivos_idioma = getattr(europarl_raw, nome_idioma).fileids()
+        except LookupError:
+            continue
+        info_corpora['europarl_raw']['textos'].extend(
+            f'{codigo}/{arquivo}' for arquivo in arquivos_idioma
         )
-        info_corpora['europarl_raw']['disponivel'] = True
-    except LookupError:
-        pass
+    info_corpora['europarl_raw']['disponivel'] = bool(
+        info_corpora['europarl_raw']['textos']
+    )
 
     try:
         info_corpora['gutenberg']['textos'] = gutenberg.fileids()
@@ -172,6 +176,8 @@ def filtrar_textos_por_idioma(nome_corpus, idioma, textos):
         ]
 
     nomes_idioma = {
+        'en': ('en', 'eng', 'english'),
+        'pt': ('pt', 'por', 'portuguese', 'portugues', 'português'),
         'es': ('es', 'spa', 'spanish', 'espanol', 'español'),
         'fr': ('fr', 'fra', 'fre', 'french', 'francais', 'français')
     }
@@ -200,6 +206,8 @@ def obter_texto_corpus(nome_corpus, arquivo):
         if nome_corpus == 'europarl_raw':
             idioma, arquivo = arquivo.split('/', 1)
             leitores = {
+                'en': europarl_raw.english,
+                'pt': europarl_raw.portuguese,
                 'es': europarl_raw.spanish,
                 'fr': europarl_raw.french
             }
@@ -214,23 +222,32 @@ def obter_texto_corpus(nome_corpus, arquivo):
         raise Exception(f"Erro ao carregar texto: {str(e)}")
 
 
-def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
+def janela_selecionar_corpora(
+    janela_pai,
+    callback_carregar_texto,
+    tamanho_widgets=10,
+    tamanho_texto=9,
+):
     """
-    Abre janela para seleção de corpora do NLTK.
+    Abre uma janela para selecionar textos organizados por idioma.
     
     Args:
         janela_pai: Janela principal da aplicação
         callback_carregar_texto: Função para carregar texto selecionado
+        tamanho_widgets: Tamanho configurado para elementos da interface
+        tamanho_texto: Tamanho configurado para o texto exibido
     """
     janela = tk.Toplevel(janela_pai)
     janela.title("Selecionar Corpus NLTK")
-    janela.geometry("600x400")
     janela.transient(janela_pai)
     janela.grab_set()
     janela.lift()
-    janela.focus_set()
-    
-    utils.centralizar_modal(janela)
+
+    fonte_widget = ("Open Sans", tamanho_widgets)
+    fonte_widget_negrito = ("Open Sans", tamanho_widgets, "bold")
+    fonte_texto = ("Open Sans", tamanho_texto)
+    estilo = tk2.Style(janela)
+    estilo.configure("SeletorCorpus.TButton", font=fonte_widget)
     
     # Frame superior com instruções
     frame_info = tk2.Frame(janela)
@@ -238,108 +255,153 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
     
     tk2.Label(
         frame_info,
-        text="Selecione um corpus para carregar o texto:",
-        font=('Open Sans', 10, 'bold')
+        text="Selecione um texto para carregá-lo na área de entrada:",
+        font=fonte_widget_negrito,
     ).pack(anchor='w')
     
-    # Notebook para cada corpus
+    # Cada aba reúne os corpora disponíveis para um idioma.
     notebook = tk2.Notebook(janela)
     notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
     
     info_corpora = verificar_corpora_disponiveis()
     selecao = {'corpus': None, 'arquivo': None}
-    
-    def criar_aba_corpus(nome_corpus, titulo, idioma=None):
-        """Cria uma aba para um corpus específico"""
+
+    corpora_por_idioma = (
+        (
+            "pt",
+            "Português",
+            (
+                ("machado", "Machado de Assis", None),
+                ("europarl_raw", "Europarl", "pt"),
+                ("udhr2", "UDHR2", "pt"),
+            ),
+        ),
+        (
+            "en",
+            "Inglês",
+            (
+                ("gutenberg", "Gutenberg", None),
+                ("europarl_raw", "Europarl", "en"),
+                ("udhr2", "UDHR2", "en"),
+            ),
+        ),
+        (
+            "es",
+            "Espanhol",
+            (
+                ("europarl_raw", "Europarl", "es"),
+                ("udhr2", "UDHR2", "es"),
+            ),
+        ),
+        (
+            "fr",
+            "Francês",
+            (
+                ("europarl_raw", "Europarl", "fr"),
+                ("udhr2", "UDHR2", "fr"),
+            ),
+        ),
+    )
+
+    def criar_aba_idioma(nome_exibido, fontes):
         frame = tk2.Frame(notebook)
-        
-        if not info_corpora[nome_corpus]['disponivel']:
-            # Mensagem de erro se corpus não disponível
+        itens = []
+        fontes_indisponiveis = []
+
+        for nome_corpus, titulo_corpus, codigo_idioma in fontes:
+            info = info_corpora[nome_corpus]
+            if not info['disponivel']:
+                fontes_indisponiveis.append(nome_corpus)
+                continue
+
+            textos = info['textos']
+            if codigo_idioma:
+                textos = filtrar_textos_por_idioma(
+                    nome_corpus,
+                    codigo_idioma,
+                    textos,
+                )
+            itens.extend(
+                (f"{titulo_corpus} - {texto}", nome_corpus, texto)
+                for texto in textos
+            )
+
+        texto_status = f"Total: {len(itens)} texto(s) disponível(is)"
+        if fontes_indisponiveis:
+            texto_status += (
+                "\nIndisponíveis: "
+                + ", ".join(sorted(set(fontes_indisponiveis)))
+            )
+        tk2.Label(
+            frame,
+            text=texto_status,
+            font=fonte_widget,
+            foreground="gray",
+            wraplength=560,
+        ).pack(side=tk.BOTTOM, pady=5)
+
+        if itens:
+            frame_lista = tk2.Frame(frame)
+            frame_lista.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+
+            scrollbar = tk2.Scrollbar(frame_lista)
+            scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+            listbox = tk.Listbox(
+                frame_lista,
+                yscrollcommand=scrollbar.set,
+                selectmode=tk.SINGLE,
+                font=fonte_texto,
+            )
+            listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            scrollbar.config(command=listbox.yview)
+
+            for rotulo, _, _ in itens:
+                listbox.insert(tk.END, rotulo)
+
+            def ao_selecionar(event):
+                if listbox.curselection():
+                    indice = listbox.curselection()[0]
+                    _, selecao['corpus'], selecao['arquivo'] = itens[indice]
+
+            listbox.bind('<<ListboxSelect>>', ao_selecionar)
+            listbox.bind(
+                '<Double-Button-1>',
+                lambda event: carregar_e_fechar(),
+            )
+        elif fontes_indisponiveis:
             frame_msg = tk2.Frame(frame)
             frame_msg.pack(expand=True)
+            for nome_corpus in sorted(set(fontes_indisponiveis)):
+                tk2.Label(
+                    frame_msg,
+                    text=f"Corpus '{nome_corpus}' não disponível.",
+                    font=fonte_widget_negrito,
+                    foreground='red',
+                ).pack(pady=5)
+                tk2.Label(
+                    frame_msg,
+                    text=f"Baixe com: nltk.download('{nome_corpus}')",
+                    font=fonte_texto,
+                ).pack()
+        else:
             tk2.Label(
-                frame_msg,
-                text=f"⚠ Corpus '{nome_corpus}' não disponível",
-                font=('Open Sans', 12, 'bold'),
-                foreground='red'
-            ).pack(pady=10)
-            tk2.Label(
-                frame_msg,
-                text=f"Para baixar, execute no terminal Python:",
-                font=('Open Sans', 9)
-            ).pack()
-            tk2.Label(
-                frame_msg,
-                text=f"import nltk\nnltk.download('{nome_corpus}')",
-                font=('Open Sans', 9),
-                background='#f0f0f0',
-                relief=tk.SUNKEN,
-                padx=10, pady=5
-            ).pack(pady=5)
-            return frame
-        
-        textos = info_corpora[nome_corpus]['textos']
-        if idioma:
-            textos = filtrar_textos_por_idioma(nome_corpus, idioma, textos)
-        
-        # Frame com listbox e scrollbar
-        frame_lista = tk2.Frame(frame)
-        frame_lista.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-        
-        scrollbar = tk2.Scrollbar(frame_lista)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        
-        listbox = tk.Listbox(
-            frame_lista,
-            yscrollcommand=scrollbar.set,
-            selectmode=tk.SINGLE,
-            font=('Open Sans', 9)
-        )
-        listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.config(command=listbox.yview)
-        
-        # Popula listbox
-        for texto in textos:
-            listbox.insert(tk.END, texto)
-        
-        etq_info = tk2.Label(
-            frame,
-            text=f"Total: {len(textos)} texto(s) disponível(is)",
-            font=('Open Sans', 9),
-            foreground='gray'
-        )
-        etq_info.pack(pady=5)
-        
-        def ao_selecionar(event):
-            """Atualiza seleção quando item é clicado"""
-            if listbox.curselection():
-                idx = listbox.curselection()[0]
-                selecao['corpus'] = nome_corpus
-                selecao['arquivo'] = textos[idx]
-        
-        listbox.bind('<<ListboxSelect>>', ao_selecionar)
-        listbox.bind('<Double-Button-1>', lambda e: carregar_e_fechar())
-        
+                frame,
+                text=f"Nenhum texto disponível em {nome_exibido}.",
+                font=fonte_widget,
+            ).pack(expand=True)
+
         return frame
-    
-    # Cria abas para os corpora disponíveis
-    aba_gutenberg = criar_aba_corpus('gutenberg', 'Gutenberg')
-    aba_machado = criar_aba_corpus('machado', 'Machado de Assis')
-    aba_europarl_es = criar_aba_corpus('europarl_raw', 'Europarl', 'es')
-    aba_udhr2_es = criar_aba_corpus('udhr2', 'UDHR2', 'es')
-    aba_europarl_fr = criar_aba_corpus('europarl_raw', 'Europarl', 'fr')
-    aba_udhr2_fr = criar_aba_corpus('udhr2', 'UDHR2', 'fr')
-    
-    notebook.add(aba_machado, text='Machado de Assis (Português)')
-    notebook.add(aba_gutenberg, text='Gutenberg (Inglês)')
-    notebook.add(aba_europarl_es, text='Europarl (Espanhol)')
-    notebook.add(aba_udhr2_es, text='UDHR2 (Espanhol)')
-    notebook.add(aba_europarl_fr, text='Europarl (Francês)')
-    notebook.add(aba_udhr2_fr, text='UDHR2 (Francês)')
+
+    for _, nome_idioma, fontes in corpora_por_idioma:
+        notebook.add(
+            criar_aba_idioma(nome_idioma, fontes),
+            text=nome_idioma,
+        )
     
     # Frame de botões
     frame_botoes = tk2.Frame(janela)
-    frame_botoes.pack(fill=tk.X, padx=10, pady=10)
+    frame_botoes.pack(side=tk.BOTTOM, padx=10, pady=10)
     
     def carregar_e_fechar():
         """Carrega o texto selecionado e fecha a janela"""
@@ -362,8 +424,21 @@ def janela_selecionar_corpora(janela_pai, callback_carregar_texto):
                 parent=janela
             )
     
-    btn_carregar = tk2.Button(frame_botoes, text="Carregar Texto", command=carregar_e_fechar)
+    btn_carregar = tk2.Button(
+        frame_botoes,
+        text="Carregar Texto",
+        command=carregar_e_fechar,
+        style="SeletorCorpus.TButton",
+    )
     btn_carregar.pack(side=tk.LEFT, padx=5)
-    
-    btn_cancelar = tk2.Button(frame_botoes, text="Cancelar", command=janela.destroy)
+
+    btn_cancelar = tk2.Button(
+        frame_botoes,
+        text="Cancelar",
+        command=janela.destroy,
+        style="SeletorCorpus.TButton",
+    )
     btn_cancelar.pack(side=tk.LEFT, padx=5)
+
+    utils.centralizar_modal(janela)
+    janela.focus_set()
