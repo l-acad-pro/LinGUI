@@ -621,14 +621,18 @@ def atualizar_contador_texto(event=None):
     if total_chars > 0:
         texto_etq_contador.config(text=f"Caracteres: {total_chars}")
         if texto_etq_contador.winfo_manager() != "pack":
-            texto_etq_contador.pack(side=tk.BOTTOM, padx=5, pady=2)
+            texto_etq_contador.pack(
+                side=tk.BOTTOM,
+                padx=5,
+                pady=2,
+                before=frame_texto,
+            )
     else:
         texto_etq_contador.pack_forget()
     
     # Reseta os botões quando o texto é alterado pelo usuário (via KeyRelease)
     if event and event.type.name == 'KeyRelease':
         resetar_estado_texto("entrada")
-
 
 def _widget_para_alvo_texto(alvo):
     if alvo == "entrada":
@@ -2580,11 +2584,11 @@ def alternar_modo_noturno(event=None):
     """Alterna entre modo claro e escuro"""
     if modo_noturno.cget("text") == "☽":
         # Mudar para modo escuro
-        janela_principal.style.theme_use("bootstrap-dark")
+        janela_principal.style.theme_use("darkly")
         modo_noturno.config(text="☀")
     else:
         # Mudar para modo claro
-        janela_principal.style.theme_use("bootstrap-light")
+        janela_principal.style.theme_use("cosmo")
         modo_noturno.config(text="☽")
 
     aplicar_tamanhos_fontes(
@@ -2806,9 +2810,14 @@ texto_notebook.add(tab_wiki, text="Wikipedia")
 texto_frame_botoes.pack(side=tk.BOTTOM, pady=5)
 texto_btn_limitar.pack(side=tk.LEFT, padx=5)
 texto_btn_limpar.pack(side=tk.LEFT, padx=5)
-texto_etq_contador.pack(side=tk.BOTTOM, padx=5, pady=2)
 entd_etq_instrucao.pack(padx=5, pady=5)
 frame_texto.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
+texto_etq_contador.pack(
+    side=tk.BOTTOM,
+    padx=5,
+    pady=2,
+    before=frame_texto,
+)
 brlg_y(frame_texto)
 
 
@@ -2826,19 +2835,6 @@ nomes = {
     for nome, obj in globals().copy().items()
     if isinstance(obj, tk.Widget)
 }
-
-# def listar_foco():
-#     widget = janela_principal
-#     vistos = {str(widget)}
-
-#     while True:
-#         widget = widget.tk_focusNext()
-#         if widget is None or str(widget) in vistos:
-#             break
-#         vistos.add(str(widget))
-#         print(nomes.get(id(widget), str(widget)), widget.winfo_class())
-
-# janela_principal.after(500, listar_foco)
 
 aplicar_tamanhos_fontes(
     ctrl_tamanho[tamanho_widgets_salvo],
