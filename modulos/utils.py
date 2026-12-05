@@ -4,7 +4,7 @@ Funções utilitárias para a interface gráfica.
 
 import tkinter as tk
 import tkinter.ttk as tk2
-import ttkbootstrap as ttkb
+import ttkbootstrap as tb
 
 
 def centralizar_janela_p(janela, escala):

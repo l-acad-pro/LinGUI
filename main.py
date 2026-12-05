@@ -10,11 +10,13 @@ from tkinter import messagebox, filedialog, simpledialog
 import tkinter as tk
 import tkinter.font as tkfont
 import tkinter.ttk as tk2
+from pathlib import Path
 import csv
 import json
 import ttkbootstrap as tb
 from modulos import configuracao, recursos
 from modulos.utils import *
+
 
 ferramentas_nltk = None
 ferramentas_spacy = None
@@ -28,6 +30,8 @@ wiki_idioma = None
 wiki = None
 modelo_spacy = None
 pln_spacy = None
+diretorios_modelos_spacy = []
+LIMITE_CARACTERES_SPACY = 1_000_000
 
 # Controle de estado do texto por aba
 texto_foi_limpo_entrada = False
@@ -347,7 +351,7 @@ def alterar_idioma():
     
 
     lbl_idioma = tk2.Label(sel_idioma, text="Selecione o idioma dos menus:")
-    lbl_idioma.pack(pady=20)
+    lbl_idioma.pack(padx=10, pady=10)
 
     idiomas_disponiveis = {
         "pt": "Português (Brasil)",
@@ -603,7 +607,7 @@ def abrir_janela_configurar_wikipedia(
 
 
 def abrir_janela_selecionar_modelo(janela_pai):
-    """Abre a janela para selecionar um modelo spaCy instalado."""
+    """Abre uma janela para selecionar modelos do ambiente spaCy ou de pastas adicionadas."""
     if not _modulos_nlp_prontos:
         executar_apos_carregamento_nlp(
             lambda: abrir_janela_selecionar_modelo(janela_pai)
@@ -637,26 +641,64 @@ def abrir_janela_selecionar_modelo(janela_pai):
     etq_titulo = tk2.Label(frm_modelos, text="Escolha o modelo:")
     etq_titulo.pack(side=tk.LEFT, padx=5, pady=5)
 
-    modelos = recursos.listar_modelos_spacy_disponiveis()
-    combo_modelos = tk2.Combobox(janela, values=modelos, state="readonly")
+    modelos = {}
+    combo_modelos = tk2.Combobox(janela, state="readonly")
     combo_modelos.pack(padx=10, pady=10)
 
-    if modelos:
-        modelo_salvo = modelo_spacy
-        if modelo_salvo not in modelos:
-            modelo_salvo = configuracao.carregar_configuracoes().get(
-                "spacy_modelo"
-            )
-        if modelo_salvo in modelos:
-            combo_modelos.current(modelos.index(modelo_salvo))
-        else:
+    def atualizar_modelos(modelo_preferido=None):
+        nonlocal modelos
+        modelos = recursos.listar_modelos_spacy_disponiveis(
+            diretorios_modelos_spacy
+        )
+        identificadores = list(modelos)
+        combo_modelos.configure(values=list(modelos.values()))
+        if modelo_preferido in modelos:
+            combo_modelos.current(identificadores.index(modelo_preferido))
+        elif identificadores:
             combo_modelos.current(0)
+        else:
+            combo_modelos.set("")
+        btn_selecionar.configure(
+            state="normal" if identificadores else "disabled"
+        )
+
+    ultimo_modelo_com_aviso = None
+
+    def avisar_modelo_transformer(event=None):
+        nonlocal ultimo_modelo_com_aviso
+        identificadores = list(modelos)
+        indice = combo_modelos.current()
+        if indice < 0 or indice >= len(identificadores):
+            return
+
+        identificador = identificadores[indice]
+        nome_diretorio = Path(identificador).name
+        nome_modelo = f"{modelos[identificador]} {nome_diretorio}"
+        eh_transformer = re.search(
+            r"(?:^|[_-])trf(?:$|[\s(-])",
+            nome_modelo.casefold(),
+        )
+        if eh_transformer and identificador != ultimo_modelo_com_aviso:
+            messagebox.showwarning(
+                "Modelo spaCy Transformer",
+                "Este modelo termina em 'trf' e usa a arquitetura Transformer, "
+                "que costuma processar textos mais lentamente e exigir mais "
+                "recursos do que outros modelos spaCy.",
+                parent=janela,
+            )
+        ultimo_modelo_com_aviso = identificador
+
+    combo_modelos.bind("<<ComboboxSelected>>", avisar_modelo_transformer)
+
+    modelo_salvo = modelo_spacy or configuracao.carregar_configuracoes().get(
+        "spacy_modelo"
+    )
 
     def selecionar_modelo():
         global modelo_spacy, pln_spacy
-        modelo_spacy = combo_modelos.get()
-
-        if not modelo_spacy:
+        identificadores = list(modelos)
+        indice = combo_modelos.current()
+        if indice < 0 or indice >= len(identificadores):
             messagebox.showwarning(
                 "Seleção vazia",
                 "Por favor, selecione um modelo da lista.",
@@ -664,19 +706,35 @@ def abrir_janela_selecionar_modelo(janela_pai):
             )
             return
 
+        avisar_modelo_transformer()
+        modelo_selecionado = identificadores[indice]
         try:
-            pln_spacy = recursos.carregar_modelo_spacy(modelo_spacy)
-            configuracao.salvar_configuracoes(spacy_modelo=modelo_spacy)
+            modelo_carregado = recursos.carregar_modelo_spacy(
+                modelo_selecionado
+            )
+            if not configuracao.salvar_configuracoes(
+                spacy_modelo=modelo_selecionado
+            ):
+                messagebox.showerror(
+                    "Erro ao salvar",
+                    "O modelo foi carregado, mas não foi possível salvar a seleção.",
+                    parent=janela,
+                )
+                return
+
+            modelo_spacy = modelo_selecionado
+            pln_spacy = modelo_carregado
             messagebox.showinfo(
                 "Sucesso",
-                f"Modelo '{modelo_spacy}' carregado com sucesso!",
+                f"Modelo '{modelos[modelo_selecionado]}' carregado com sucesso!",
                 parent=janela,
             )
             janela.destroy()
         except Exception as e:
             messagebox.showerror(
                 "Erro",
-                f"Não foi possível carregar o modelo:\n{str(e)}",
+                f"Não foi possível carregar o modelo "
+                f"'{modelos[modelo_selecionado]}':\n{str(e)}",
                 parent=janela,
             )
 
@@ -687,6 +745,88 @@ def abrir_janela_selecionar_modelo(janela_pai):
     )
     btn_selecionar.pack(padx=10, pady=10)
 
+    def adicionar_diretorio_modelos():
+        global diretorios_modelos_spacy
+
+        selecionado = filedialog.askdirectory(
+            parent=janela,
+            title="Selecione um diretório com modelos spaCy",
+            mustexist=True,
+        )
+        if not selecionado:
+            return
+
+        try:
+            caminho = Path(selecionado).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError) as erro:
+            messagebox.showerror(
+                "Diretório inválido",
+                f"Não foi possível acessar o diretório selecionado:\n{erro}",
+                parent=janela,
+            )
+            return
+
+        if not caminho.is_dir():
+            messagebox.showerror(
+                "Diretório inválido",
+                "Selecione uma pasta válida.",
+                parent=janela,
+            )
+            return
+
+        caminho_salvo = str(caminho)
+        if caminho_salvo in diretorios_modelos_spacy:
+            messagebox.showinfo(
+                "Diretório já adicionado",
+                "Esse diretório já está sendo pesquisado.",
+                parent=janela,
+            )
+            return
+
+        diretorios_atualizados = [
+            *diretorios_modelos_spacy,
+            caminho_salvo,
+        ]
+        if not configuracao.salvar_configuracoes(
+            spacy_diretorios_modelos=diretorios_atualizados
+        ):
+            messagebox.showerror(
+                "Erro ao salvar",
+                "Não foi possível salvar o diretório no arquivo config.ini.",
+                parent=janela,
+            )
+            return
+
+        identificadores_atuais = list(modelos)
+        indice_atual = combo_modelos.current()
+        modelo_atual = (
+            identificadores_atuais[indice_atual]
+            if 0 <= indice_atual < len(identificadores_atuais)
+            else modelo_salvo
+        )
+        modelos_anteriores = set(modelos)
+        diretorios_modelos_spacy = diretorios_atualizados
+        atualizar_modelos(modelo_atual)
+        modelos_novos = set(modelos) - modelos_anteriores
+        if not modelos_novos:
+            messagebox.showinfo(
+                "Diretório adicionado",
+                "O diretório foi salvo, mas nenhum modelo novo foi encontrado nele.",
+                parent=janela,
+            )
+
+    btn_adicionar = tk2.Button(
+        janela,
+        text="Adicionar diretório",
+        command=adicionar_diretorio_modelos,
+    )
+    btn_adicionar.pack(padx=10, pady=10)
+    Dica(
+        btn_adicionar,
+        "Adiciona uma pasta para pesquisar modelos spaCy, inclusive modelos personalizados.",
+    )
+
+    atualizar_modelos(modelo_salvo)
 
 def ocultar_etqs_sentimento():
     """Oculta os labels de análise de sentimento"""
@@ -798,6 +938,21 @@ def _ler_texto_widget(widget):
     return widget.get("1.0", "end-1c")
 
 
+def _avisar_limite_spacy(texto):
+    if len(texto) <= LIMITE_CARACTERES_SPACY:
+        return False
+
+    total_caracteres = f"{len(texto):,}".replace(",", ".")
+    messagebox.showwarning(
+        "Limite de caracteres do spaCy",
+        "O spaCy tem um limite padrão de 1.000.000 de caracteres por texto. "
+        f"O texto atual contém {total_caracteres} caracteres; reduza o texto "
+        "para continuar.",
+        parent=janela_principal,
+    )
+    return True
+
+
 def _escrever_texto_widget(widget, conteudo):
     estava_desabilitado = widget.cget("state") == "disabled"
     if estava_desabilitado:
@@ -897,7 +1052,7 @@ def definir_limites_caracteres():
     entrada_fim.pack(fill="x", padx=12)
 
     botoes = tk2.Frame(modal)
-    botoes.pack(fill="x", padx=12, pady=12)
+    botoes.pack(padx=12, pady=12)
 
     def aplicar_limites():
         inicio_informado = entrada_inicio.get().strip()
@@ -942,7 +1097,7 @@ def definir_limites_caracteres():
         side="left", padx=(0, 6)
     )
     tk2.Button(botoes, text="Cancelar", command=modal.destroy).pack(side="left")
-    centralizar_modal(modal, janela_principal)
+    centralizar_modal(modal)
 
 
 def resetar_limites(alvo=None):
@@ -1079,13 +1234,13 @@ def configurar_scrollbars_spacy(ativa, largura_conteudo):
 
     if spacy_scrollbar_y is None:
         spacy_scrollbar_y = tk2.Scrollbar(
-            tab_spacy,
+            spacy_resultado_frame,
             orient=tk.VERTICAL,
             command=spacy_text.yview,
         )
     if ativa and spacy_scrollbar_x is None:
         spacy_scrollbar_x = tk2.Scrollbar(
-            tab_spacy,
+            spacy_resultado_frame,
             orient=tk.HORIZONTAL,
             command=spacy_text.xview,
         )
@@ -1140,6 +1295,12 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
 
     assert ferramentas_nltk is not None
     assert ferramentas_spacy is not None
+    if forcar_tokenizacao_simples and (
+        spacy_text.cget("wrap") == tk.NONE
+        or spacy_scrollbar_x_overflow
+    ):
+        spacy_text.configure(wrap=tk.WORD)
+        spacy_text.xview_moveto(0)
     
     if pln_spacy is None:
         messagebox.showwarning(
@@ -1154,6 +1315,9 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
     
     if not texto:
         messagebox.showwarning("Texto vazio", "Não há texto para processar. Insira um texto ou busque na Wikipedia.", parent=janela_principal)
+        return
+
+    if _avisar_limite_spacy(texto):
         return
     
     erros = []
@@ -1199,7 +1363,10 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
                 )
             
             if tokenizar_types.get():
-                tokens_nltk = ferramentas_nltk.obter_types(tokens_nltk)
+                tokens_nltk = ferramentas_nltk.obter_types(
+                    tokens_nltk,
+                    case_sensitive=types_case_sensitive.get(),
+                )
         
         # Formata tokens: por linha ou separados por vírgula
         if tokenizar_linhas.get():
@@ -1269,6 +1436,11 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
                     item for item in dados
                     if item[0].casefold() not in palavras_vazias
                 ]
+            if tokenizar_types.get():
+                dados = ferramentas_spacy.obter_types_processados(
+                    dados,
+                    case_sensitive=types_case_sensitive.get(),
+                )
 
             # Armazena dados estruturados para salvar em CSV/JSON
             spacy_dados_processados = []
@@ -1313,7 +1485,10 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
                     )
 
                 if tokenizar_types.get():
-                    tokens_spacy = ferramentas_spacy.obter_types(tokens_spacy)
+                    tokens_spacy = ferramentas_spacy.obter_types(
+                        tokens_spacy,
+                        case_sensitive=types_case_sensitive.get(),
+                    )
             
             # Formata tokens: por linha ou separados por vírgula
             if tokenizar_linhas.get():
@@ -1323,10 +1498,15 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
             total_spacy = len(tokens_spacy)
         
         opcoes_spacy_ativas = opcoes_spacy_selecionadas()
+        permitir_expansao_horizontal = (
+            opcoes_spacy_ativas
+            and not modo_frases
+            and not forcar_tokenizacao_simples
+        )
         spacy_text.config(
             wrap=(
                 tk.NONE
-                if opcoes_spacy_ativas and not modo_frases
+                if permitir_expansao_horizontal
                 else tk.WORD
             )
         )
@@ -1359,9 +1539,10 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
                         break
         spacy_text.config(state='disabled')
         configurar_scrollbars_spacy(
-            opcoes_spacy_ativas and not modo_frases,
+            permitir_expansao_horizontal,
             largura_conteudo,
         )
+        spacy_text.xview_moveto(0)
         
         total_label = "frases" if modo_frases else "tokens"
         spacy_etq_total.config(text=f"Total de {total_label}: {total_spacy}")
@@ -1369,7 +1550,7 @@ def processar_tokenizacao(forcar_tokenizacao_simples=False):
             side=tk.BOTTOM,
             padx=5,
             pady=5,
-            before=spacy_text,
+            before=spacy_resultado_frame,
         )
         
     except Exception as e:
@@ -1427,6 +1608,9 @@ def analisar_sentimento():
     
     if not texto:
         messagebox.showwarning("Texto vazio", "Não há texto para analisar. Insira um texto ou busque na Wikipedia.", parent=janela_principal)
+        return
+
+    if _avisar_limite_spacy(texto):
         return
     
     try:
@@ -1830,7 +2014,6 @@ except Exception:
 janela_principal.title("LinGUI")
 estilo = tk2.Style(janela_principal)
 estilo.configure(".")
-
 centralizar_janela_p(janela_principal, 0.8)
 
 
@@ -1896,6 +2079,7 @@ def carregar_configuracoes_salvas():
     global AGENTE_USUARIO, wiki_idioma, wiki, idioma
     global tamanho_widgets_salvo, tamanho_texto_salvo
     global modelo_spacy, pln_spacy
+    global diretorios_modelos_spacy
     
     config = configuracao.carregar_configuracoes()
     
@@ -1920,6 +2104,10 @@ def carregar_configuracoes_salvas():
         wiki = wikipediaapi.Wikipedia(language=wiki_idioma, user_agent=AGENTE_USUARIO)
     
     modelo_spacy = config['spacy_modelo'] or None
+    diretorios_modelos_spacy = config.get(
+        'spacy_diretorios_modelos',
+        [],
+    )
 
 
 carregar_configuracoes_salvas()
@@ -2127,6 +2315,7 @@ menu_central.grid(row=0, column=1, padx=5)
 tipo_tokenizacao = tk.IntVar(value=1)
 incluir_stopwords = tk.BooleanVar(value=False)
 tokenizar_types = tk.BooleanVar(value=False)
+types_case_sensitive = tk.BooleanVar(value=True)
 tokenizar_linhas = tk.BooleanVar(value=False)
 idioma_stopwords = tk.StringVar(value='portuguese')
 lematizar_spacy = tk.BooleanVar(value=False)
@@ -2168,6 +2357,7 @@ def atualizar_estado_checkbuttons():
     if tipo_tokenizacao.get() == 2:
         mc_check_stopwords.config(state='disabled')
         mc_check_types.config(state='disabled')
+        frm_types_sensibilidade.pack_forget()
         frm_stop_pt.pack_forget()
         frm_stop_en.pack_forget()
         frm_stop_fr.pack_forget()
@@ -2213,12 +2403,21 @@ def atualizar_estado_checkbuttons():
         except (NameError, tk.TclError):
             pass
     atualizar_estado_btn_processar()
+    atualizar_visibilidade_types()
+
+
+def atualizar_visibilidade_types():
+    if tokenizar_types.get() and tipo_tokenizacao.get() != 2:
+        frm_types_sensibilidade.pack(anchor='w', padx=20, pady=2)
+    else:
+        frm_types_sensibilidade.pack_forget()
 
 
 def atualizar_visibilidade_idioma():
     """Mostra/oculta radiobuttons de idioma baseado no checkbox de stopwords"""
     if incluir_stopwords.get():
         mc_check_types.pack_forget()
+        frm_types_sensibilidade.pack_forget()
         frm_stop_pt.pack(anchor='w', padx=20, pady=2)
         frm_stop_en.pack(anchor='w', padx=20, pady=2)
         frm_stop_fr.pack(anchor='w', padx=20, pady=2)
@@ -2231,6 +2430,7 @@ def atualizar_visibilidade_idioma():
         frm_stop_fr.pack_forget()
         frm_stop_es.pack_forget()
         frm_stop_personalizadas.pack_forget()
+    atualizar_visibilidade_types()
 
 def janela_stopwords_personalizadas():
     def carregar_arquivo_stopwords():
@@ -2375,7 +2575,9 @@ def lista_stopwords(idioma):
         try:
             if pln is None or modelo_carregado != nome_modelo:
                 pln = None
-                modelos_instalados = recursos.listar_modelos_spacy_disponiveis()
+                modelos_instalados = recursos.listar_modelos_spacy_disponiveis(
+                    diretorios_modelos_spacy
+                )
                 if nome_modelo not in modelos_instalados:
                     preencher_texto(
                         texto_spacy,
@@ -2430,7 +2632,7 @@ mc_etq_subjetividade.pack_forget()
 Dica(mc_etq_polaridade, "Polaridade indica se o texto é positivo, negativo ou neutro")
 Dica(mc_etq_subjetividade, "A subjetividade indica se o texto expressa opinião (maior valor) ou fato (menor valor)")
 
-mc_frame_tokenizacao = tk2.LabelFrame(menu_central, text="Escolha o tipo de tokenização:")
+mc_frame_tokenizacao = tk2.Labelframe(menu_central, text="Escolha o tipo de tokenização:")
 mc_frame_tokenizacao.pack(pady=10)
 
 mc_rd_palavras = tk2.Radiobutton(mc_frame_tokenizacao, text="Tokenizar em palavras", variable=tipo_tokenizacao, value=1, command=atualizar_estado_checkbuttons)
@@ -2492,9 +2694,27 @@ ls_rd_espanhol.pack(side=tk.LEFT, padx=2, pady=2)
 mc_rd_personalizadas.pack(side=tk.LEFT, padx=2, pady=2)
 ls_rd_personalizadas.pack(side=tk.LEFT, padx=2, pady=2)
 
-mc_check_types = tk2.Checkbutton(mc_frame_tokenizacao, text="Tokenizar types", variable=tokenizar_types)
+mc_check_types = tk2.Checkbutton(
+    mc_frame_tokenizacao,
+    text="Tokenizar types",
+    variable=tokenizar_types,
+    command=atualizar_visibilidade_types,
+)
 Dica(mc_check_types, "Type é uma forma lexical distinta (cada palavra única)")
 mc_check_types.pack(anchor='w', padx=10, pady=5)
+frm_types_sensibilidade = tk2.Frame(mc_frame_tokenizacao)
+tk2.Radiobutton(
+    frm_types_sensibilidade,
+    text="Case-sensitive",
+    variable=types_case_sensitive,
+    value=True,
+).pack(anchor='w', pady=5)
+tk2.Radiobutton(
+    frm_types_sensibilidade,
+    text="Case-insensitive",
+    variable=types_case_sensitive,
+    value=False,
+).pack(anchor='w', pady=5)
 
 mc_btn_tokenizar = tk2.Button(menu_central, text="Tokenizar", command=lambda: processar_tokenizacao(forcar_tokenizacao_simples=True))
 mc_btn_tokenizar.pack(pady=10)
@@ -2541,7 +2761,7 @@ spacy_check_morfologia = tk2.Checkbutton(spacy_frame_opcoes2, text="Morfologia",
 spacy_check_morfologia.pack(anchor='w', padx=5)
 Dica(spacy_check_morfologia, "Exibe os atributos morfológicos atribuídos pelo modelo spaCy")
 
-spacy_check_entidades_nomeadas = tk2.Checkbutton(spacy_frame_opcoes2, text="Entidades nomeadas", variable=entidades_nomeadas_spacy, command=atualizar_estado_btn_processar)
+spacy_check_entidades_nomeadas = tk2.Checkbutton(spacy_frame_opcoes2, text="Reconhecer entidades", variable=entidades_nomeadas_spacy, command=atualizar_estado_btn_processar)
 spacy_check_entidades_nomeadas.pack(anchor='w', padx=5)
 Dica(spacy_check_entidades_nomeadas, "Identifica entidades nomeadas nos tokens ou em cada frase")
 
@@ -2595,14 +2815,14 @@ def salvar_resultado():
             )
             if not caminho:
                 return
-            
+
             try:
                 if caminho.endswith(".json"):
                     with open(caminho, "w", encoding="utf-8") as f:
                         json.dump(spacy_dados_processados, f, ensure_ascii=False, indent=2)
                 elif caminho.endswith(".csv"):
                     # CSV com cabeçalhos baseados nos dados disponíveis
-                    with open(caminho, "w", encoding="utf-8", newline='') as f:
+                    with open(caminho, "w", encoding="utf-8-sig", newline='') as f:
                         if spacy_dados_processados:
                             cabecalhos = list(spacy_dados_processados[0].keys())
                             escritor = csv.DictWriter(f, fieldnames=cabecalhos)
@@ -2648,11 +2868,11 @@ def alternar_modo_noturno(event=None):
     """Alterna entre modo claro e escuro"""
     if modo_noturno.cget("text") == "☽":
         # Mudar para modo escuro
-        janela_principal.style.theme_use("darkly")
+        janela_principal.style.theme_use("bootstrap-dark")
         modo_noturno.config(text="☀")
     else:
         # Mudar para modo claro
-        janela_principal.style.theme_use("cosmo")
+        janela_principal.style.theme_use("bootstrap-light")
         modo_noturno.config(text="☽")
 
     aplicar_tamanhos_fontes(
@@ -2679,14 +2899,16 @@ pln_btn_salvar = tk2.Button(pln_frame_botoes, text="Salvar", command=salvar_resu
 pln_btn_salvar.pack(anchor="center", padx=10, pady=5)
 dica_salvar = Dica(pln_btn_salvar, "Salvar texto em .txt")
 
+spacy_resultado_frame = tk2.Frame(tab_spacy)
+spacy_resultado_frame.pack(fill=tk.BOTH, expand=False, padx=5, pady=5)
 spacy_text = tk.Text(
-    tab_spacy,
+    spacy_resultado_frame,
     state='disabled',
     tabs="90p",
     wrap=tk.WORD,
     takefocus=False,
 )
-spacy_text.pack(fill=tk.BOTH, expand=False, padx=5, pady=5)
+spacy_text.pack(fill=tk.BOTH, expand=True)
 spacy_etq_total = tk2.Label(tab_spacy, text="")
 
 pln_notebook.add(tab_nltk, text="NLTK")
@@ -2740,7 +2962,7 @@ def limpar_texto():
     ).pack(anchor="w", padx=12, pady=4)
 
     botoes = tk2.Frame(modal)
-    botoes.pack(fill="x", padx=12, pady=12)
+    botoes.pack(padx=12, pady=12)
 
     def aplicar_limpeza():
         if not remover_pontuacao.get() and not converter_minusculas.get():
@@ -2751,14 +2973,15 @@ def limpar_texto():
             )
             return
 
-        conteudo = _ler_texto_widget(widget)
+        conteudo_original = _ler_texto_widget(widget)
+        conteudo = conteudo_original.strip()
         resultado = conteudo
         if remover_pontuacao.get():
-            resultado = re.sub(r"[^\w\s]", "", resultado)
+            resultado = recursos.remover_pontuacao_multilingue(resultado)
         if converter_minusculas.get():
             resultado = resultado.lower()
 
-        estado_transformacoes_texto[alvo].append(("limpeza", conteudo))
+        estado_transformacoes_texto[alvo].append(("limpeza", conteudo_original))
         _escrever_texto_widget(widget, resultado)
         _atualizar_botoes_transformacao(alvo)
         if alvo == "entrada":
@@ -2772,7 +2995,7 @@ def limpar_texto():
         side="left", padx=(0, 6)
     )
     tk2.Button(botoes, text="Cancelar", command=modal.destroy).pack(side="left")
-    centralizar_modal(modal, janela_principal)
+    centralizar_modal(modal)
 
 
 def restaurar_texto(alvo=None):
@@ -2783,8 +3006,9 @@ def restaurar_texto(alvo=None):
 
 
 # Botões da aba Entrada
-texto_btn_limpar = tk2.Button(texto_frame_botoes, text="Limpar Texto", command=limpar_texto)
 texto_btn_limitar = tk2.Button(texto_frame_botoes, text="Limitar Caracteres", command=definir_limites_caracteres)
+texto_btn_limpar = tk2.Button(texto_frame_botoes, text="Limpar Texto", command=limpar_texto)
+
 
 # === ABA WIKIPEDIA ===
 tab_wiki = tk2.Frame(texto_notebook)
@@ -2814,8 +3038,8 @@ wiki_sub_notebook.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
 tab_resumo = tk2.Frame(wiki_sub_notebook)
 wk_etq_resumo = tk2.Label(tab_resumo, text="Resumo da página:")
 wk_frame_resumo_botoes = tk2.Frame(tab_resumo)
-wk_btn_limpar_resumo = tk2.Button(wk_frame_resumo_botoes, text="Limpar Texto", command=limpar_texto)
 wk_btn_limitar_resumo = tk2.Button(wk_frame_resumo_botoes, text="Limitar Caracteres", command=definir_limites_caracteres)
+wk_btn_limpar_resumo = tk2.Button(wk_frame_resumo_botoes, text="Limpar Texto", command=limpar_texto)
 
 wk_etq_resumo.pack(pady=5, padx=5)
 
@@ -2832,8 +3056,8 @@ wk_etq_contador = tk2.Label(wk_rdp_contador, text="Caracteres: 0")
 tab_conteudo = tk2.Frame(wiki_sub_notebook)
 wk_etq_conteudo = tk2.Label(tab_conteudo, text="Conteúdo completo:")
 wk_frame_conteudo_botoes = tk2.Frame(tab_conteudo)
-wk_btn_limpar_conteudo = tk2.Button(wk_frame_conteudo_botoes, text="Limpar Texto", command=limpar_texto)
 wk_btn_limitar_conteudo = tk2.Button(wk_frame_conteudo_botoes, text="Limitar Caracteres", command=definir_limites_caracteres)
+wk_btn_limpar_conteudo = tk2.Button(wk_frame_conteudo_botoes, text="Limpar Texto", command=limpar_texto)
 
 wk_etq_conteudo.pack(pady=5, padx=5)
 wk_frame_conteudo_botoes.pack(side=tk.BOTTOM, pady=5)
@@ -2868,8 +3092,8 @@ texto_notebook.add(tab_wiki, text="Wikipedia")
 
 # Layout da aba Entrada
 texto_frame_botoes.pack(side=tk.BOTTOM, pady=5)
-texto_btn_limpar.pack(side=tk.LEFT, padx=5)
 texto_btn_limitar.pack(side=tk.LEFT, padx=5)
+texto_btn_limpar.pack(side=tk.LEFT, padx=5)
 texto_etq_contador.pack(side=tk.BOTTOM, padx=5, pady=2)
 entd_etq_instrucao.pack(padx=5, pady=5)
 frame_texto.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)

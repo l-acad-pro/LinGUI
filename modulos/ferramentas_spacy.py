@@ -81,12 +81,17 @@ def remover_stopwords(tokens, idioma='english', pln=None, personalizadas=None):
     return [token for token in tokens if token.casefold() not in palavras_vazias]
 
 
-def obter_types(tokens):
+def _chave_type(token, case_sensitive):
+    return token if case_sensitive else token.casefold()
+
+
+def obter_types(tokens, case_sensitive=True):
     """
     Retorna apenas os types (tokens únicos) removendo duplicatas.
     
     Args:
         tokens: Lista de tokens
+        case_sensitive: Se False, ignora diferenças entre maiúsculas e minúsculas
         
     Returns:
         Lista de tokens únicos mantendo ordem de ocorrência
@@ -94,10 +99,23 @@ def obter_types(tokens):
     vistos = set()
     types = []
     for token in tokens:
-        if token not in vistos:
-            vistos.add(token)
+        chave = _chave_type(token, case_sensitive)
+        if chave not in vistos:
+            vistos.add(chave)
             types.append(token)
     return types
+
+
+def obter_types_processados(dados, case_sensitive=True):
+    """Mantém a primeira linha de cada token nos resultados com atributos."""
+    vistos = set()
+    dados_unicos = []
+    for item in dados:
+        chave = _chave_type(item[0], case_sensitive)
+        if chave not in vistos:
+            vistos.add(chave)
+            dados_unicos.append(item)
+    return dados_unicos
 
 
 def formatar_tokens_para_exibicao(tokens):

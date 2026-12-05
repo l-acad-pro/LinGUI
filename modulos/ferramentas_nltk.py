@@ -10,6 +10,7 @@ from nltk.tokenize import word_tokenize, sent_tokenize
 from nltk.corpus import europarl_raw, gutenberg, machado, udhr2
 import tkinter as tk
 import tkinter.ttk as tk2
+import ttkbootstrap as tb
 from tkinter import messagebox
 from . import utils
 
@@ -26,13 +27,10 @@ def tokenizar_texto(texto):
     try:
         tokens = word_tokenize(texto)
         return tokens
-    except LookupError:
-        try:
-            nltk.download('punkt', quiet=True)
-            tokens = word_tokenize(texto)
-            return tokens
-        except Exception as e:
-            raise Exception(f"Erro ao tokenizar: {str(e)}")
+    except Exception as e:
+        raise Exception(messagebox.showerror(
+            "Erro de Tokenização",
+            f"Não foi possível tokenizar o texto:\n{str(e)}"))
 
 
 def tokenizar_sentencas(texto, idioma='english'):
@@ -82,12 +80,17 @@ def remover_stopwords(tokens, idioma='english'):
         raise Exception(f"Erro ao remover stopwords: {str(e)}")
 
 
-def obter_types(tokens):
+def _chave_type(token, case_sensitive):
+    return token if case_sensitive else token.casefold()
+
+
+def obter_types(tokens, case_sensitive=True):
     """
     Retorna apenas os types (tokens únicos) removendo duplicatas.
     
     Args:
         tokens: Lista de tokens
+        case_sensitive: Se False, ignora diferenças entre maiúsculas e minúsculas
         
     Returns:
         Lista de tokens únicos mantendo ordem de ocorrência
@@ -95,8 +98,9 @@ def obter_types(tokens):
     vistos = set()
     types = []
     for token in tokens:
-        if token not in vistos:
-            vistos.add(token)
+        chave = _chave_type(token, case_sensitive)
+        if chave not in vistos:
+            vistos.add(chave)
             types.append(token)
     return types
 
@@ -246,7 +250,7 @@ def janela_selecionar_corpora(
     fonte_widget = ("Open Sans", tamanho_widgets)
     fonte_widget_negrito = ("Open Sans", tamanho_widgets, "bold")
     fonte_texto = ("Open Sans", tamanho_texto)
-    estilo = tk2.Style(janela)
+    estilo = tk2.Style()
     estilo.configure("SeletorCorpus.TButton", font=fonte_widget)
     
     # Frame superior com instruções
