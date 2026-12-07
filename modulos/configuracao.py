@@ -7,7 +7,7 @@ Compatível com Windows e Linux, inclusive empacotado com PyInstaller.
 import configparser
 import json
 import os
-from . import recursos
+from . import idiomas, recursos
 
 ARQUIVO_CONFIG = "config.ini"
 
@@ -45,9 +45,9 @@ def criar_config_padrao():
     }
     
     config['Interface'] = {
-        'idioma': 'pt',
-        'tamanho_widgets': 'Médio',
-        'tamanho_texto': 'Médio',
+        'idioma': idiomas.IDIOMA_PADRAO,
+        'tamanho_widgets': idiomas.TAMANHO_PADRAO,
+        'tamanho_texto': idiomas.TAMANHO_PADRAO,
     }
 
     return config
@@ -77,21 +77,26 @@ def carregar_configuracoes():
             'spacy_modelo': '',
             'spacy_diretorios_modelos': [],
             'idioma_interface': None,
-            'tamanho_widgets': 'Médio',
-            'tamanho_texto': 'Médio',
+            'tamanho_widgets': idiomas.TAMANHO_PADRAO,
+            'tamanho_texto': idiomas.TAMANHO_PADRAO,
         }
     
     try:
         config.read(caminho, encoding='utf-8')
+        idioma_lido = config.get('Interface', 'idioma', fallback=idiomas.IDIOMA_PADRAO).strip()
         
         return {
             'wiki_user_agent': config.get('Wikipedia', 'user_agent', fallback=''),
             'wiki_idioma': config.get('Wikipedia', 'idioma', fallback='pt'),
             'spacy_modelo': config.get('SpaCy', 'modelo', fallback=''),
             'spacy_diretorios_modelos': _ler_diretorios_modelos(config),
-            'idioma_interface': config.get('Interface', 'idioma', fallback='pt'),
-            'tamanho_widgets': config.get('Interface', 'tamanho_widgets', fallback='Médio'),
-            'tamanho_texto': config.get('Interface', 'tamanho_texto', fallback='Médio'),
+            'idioma_interface': idioma_lido or None,
+            'tamanho_widgets': idiomas.normalizar_chave_tamanho(
+                config.get('Interface', 'tamanho_widgets', fallback=idiomas.TAMANHO_PADRAO)
+            ),
+            'tamanho_texto': idiomas.normalizar_chave_tamanho(
+                config.get('Interface', 'tamanho_texto', fallback=idiomas.TAMANHO_PADRAO)
+            ),
         }
     except Exception as e:
         print(f"Erro ao carregar configurações: {e}")
@@ -100,9 +105,9 @@ def carregar_configuracoes():
             'wiki_idioma': 'pt',
             'spacy_modelo': '',
             'spacy_diretorios_modelos': [],
-            'idioma_interface': 'pt',
-            'tamanho_widgets': 'Médio',
-            'tamanho_texto': 'Médio',
+            'idioma_interface': idiomas.IDIOMA_PADRAO,
+            'tamanho_widgets': idiomas.TAMANHO_PADRAO,
+            'tamanho_texto': idiomas.TAMANHO_PADRAO,
         }
 
 
@@ -164,13 +169,17 @@ def salvar_configuracoes(
         )
 
     if idioma_interface is not None:
-        config['Interface']['idioma'] = idioma_interface
+        config['Interface']['idioma'] = idiomas.normalizar_idioma(idioma_interface)
 
     if tamanho_widgets is not None:
-        config['Interface']['tamanho_widgets'] = tamanho_widgets
+        config['Interface']['tamanho_widgets'] = idiomas.normalizar_chave_tamanho(
+            tamanho_widgets
+        )
 
     if tamanho_texto is not None:
-        config['Interface']['tamanho_texto'] = tamanho_texto
+        config['Interface']['tamanho_texto'] = idiomas.normalizar_chave_tamanho(
+            tamanho_texto
+        )
     
     try:
         with open(caminho, 'w', encoding='utf-8') as f:

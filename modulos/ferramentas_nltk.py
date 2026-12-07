@@ -12,25 +12,41 @@ import tkinter as tk
 import tkinter.ttk as tk2
 import ttkbootstrap as tb
 from tkinter import messagebox
-from . import utils
+from . import idiomas, utils
 
-def tokenizar_texto(texto):
+def tokenizar_texto(texto, idioma_interface="pt"):
     """
     Tokeniza o texto em palavras usando NLTK.
     
     Args:
         texto: Texto a ser tokenizado
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Lista de tokens (palavras)
     """
     try:
-        tokens = word_tokenize(texto)
-        return tokens
+        return word_tokenize(texto)
+    except LookupError:
+        try:
+            nltk.download('punkt_tab', quiet=True)
+            return word_tokenize(texto)
+        except Exception as e:
+            raise RuntimeError(
+                idiomas.traduzir(
+                    "erro.nltk.tokenizar",
+                    idioma_interface,
+                    error=str(e),
+                )
+            ) from e
     except Exception as e:
-        raise Exception(messagebox.showerror(
-            "Erro de Tokenização",
-            f"Não foi possível tokenizar o texto:\n{str(e)}"))
+        raise RuntimeError(
+            idiomas.traduzir(
+                "erro.nltk.tokenizar",
+                idioma_interface,
+                error=str(e),
+            )
+        ) from e
 
 
 def tokenizar_sentencas(texto, idioma='english'):
@@ -62,13 +78,14 @@ def obter_stopwords(idioma='english'):
         return stopwords.words(idioma)
 
 
-def remover_stopwords(tokens, idioma='english'):
+def remover_stopwords(tokens, idioma='english', idioma_interface='pt'):
     """
     Remove stopwords da lista de tokens.
     
     Args:
         tokens: Lista de tokens
-        idioma: 'english' ou 'portuguese'
+        idioma: 'english', 'portuguese', 'french' ou 'spanish'
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Lista de tokens sem stopwords
@@ -77,7 +94,13 @@ def remover_stopwords(tokens, idioma='english'):
         palavras_vazias = set(obter_stopwords(idioma))
         return [token for token in tokens if token.lower() not in palavras_vazias]
     except Exception as e:
-        raise Exception(f"Erro ao remover stopwords: {str(e)}")
+        raise RuntimeError(
+            idiomas.traduzir(
+                "erro.nltk.stopwords",
+                idioma_interface,
+                error=str(e),
+            )
+        ) from e
 
 
 def _chave_type(token, case_sensitive):
@@ -195,13 +218,14 @@ def filtrar_textos_por_idioma(nome_corpus, idioma, textos):
     ]
 
 
-def obter_texto_corpus(nome_corpus, arquivo):
+def obter_texto_corpus(nome_corpus, arquivo, idioma_interface="pt"):
     """
     Obtém o texto bruto de um arquivo do corpus.
     
     Args:
-        nome_corpus: Nome do corpus ('gutenberg' ou 'machado')
+        nome_corpus: Nome do corpus ('europarl_raw', 'gutenberg', 'machado' ou 'udhr2')
         arquivo: Nome do arquivo dentro do corpus
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Texto bruto do arquivo
@@ -223,7 +247,13 @@ def obter_texto_corpus(nome_corpus, arquivo):
         elif nome_corpus == 'udhr2':
             return udhr2.raw(arquivo)
     except Exception as e:
-        raise Exception(f"Erro ao carregar texto: {str(e)}")
+        raise RuntimeError(
+            idiomas.traduzir(
+                "erro.corpus.carregar_texto",
+                idioma_interface,
+                error=str(e),
+            )
+        ) from e
 
 
 def janela_selecionar_corpora(
@@ -231,6 +261,7 @@ def janela_selecionar_corpora(
     callback_carregar_texto,
     tamanho_widgets=10,
     tamanho_texto=9,
+    idioma_interface="pt",
 ):
     """
     Abre uma janela para selecionar textos organizados por idioma.
@@ -240,9 +271,15 @@ def janela_selecionar_corpora(
         callback_carregar_texto: Função para carregar texto selecionado
         tamanho_widgets: Tamanho configurado para elementos da interface
         tamanho_texto: Tamanho configurado para o texto exibido
+        idioma_interface: Código do idioma ativo da interface
     """
+    idioma_ativo = idiomas.normalizar_idioma(idioma_interface)
+
+    def t(chave, **valores):
+        return idiomas.traduzir(chave, idioma_ativo, **valores)
+
     janela = tk.Toplevel(janela_pai)
-    janela.title("Selecionar Corpus NLTK")
+    janela.title(t("corpus.janela.titulo"))
     janela.transient(janela_pai)
     janela.grab_set()
     janela.lift()
@@ -257,11 +294,12 @@ def janela_selecionar_corpora(
     frame_info = tk2.Frame(janela)
     frame_info.pack(fill=tk.X, padx=10, pady=10)
     
-    tk2.Label(
+    etq_instrucao = tk2.Label(
         frame_info,
-        text="Selecione um texto para carregá-lo na área de entrada:",
+        text=t("corpus.janela.instrucao"),
         font=fonte_widget_negrito,
-    ).pack(anchor='w')
+    )
+    etq_instrucao.pack(anchor='w')
     
     # Cada aba reúne os corpora disponíveis para um idioma.
     notebook = tk2.Notebook(janela)
@@ -269,11 +307,12 @@ def janela_selecionar_corpora(
     
     info_corpora = verificar_corpora_disponiveis()
     selecao = {'corpus': None, 'arquivo': None}
+    abas_registradas = []
 
     corpora_por_idioma = (
         (
             "pt",
-            "Português",
+            "idioma.nome.pt",
             (
                 ("machado", "Machado de Assis", None),
                 ("europarl_raw", "Europarl", "pt"),
@@ -282,7 +321,7 @@ def janela_selecionar_corpora(
         ),
         (
             "en",
-            "Inglês",
+            "idioma.nome.en",
             (
                 ("gutenberg", "Gutenberg", None),
                 ("europarl_raw", "Europarl", "en"),
@@ -291,7 +330,7 @@ def janela_selecionar_corpora(
         ),
         (
             "es",
-            "Espanhol",
+            "idioma.nome.es",
             (
                 ("europarl_raw", "Europarl", "es"),
                 ("udhr2", "UDHR2", "es"),
@@ -299,7 +338,7 @@ def janela_selecionar_corpora(
         ),
         (
             "fr",
-            "Francês",
+            "idioma.nome.fr",
             (
                 ("europarl_raw", "Europarl", "fr"),
                 ("udhr2", "UDHR2", "fr"),
@@ -307,7 +346,16 @@ def janela_selecionar_corpora(
         ),
     )
 
-    def criar_aba_idioma(nome_exibido, fontes):
+    def _texto_status_aba(qtd_itens, indisponiveis):
+        if indisponiveis:
+            return t(
+                "corpus.janela.total_com_indisponiveis",
+                count=qtd_itens,
+                sources=", ".join(indisponiveis),
+            )
+        return t("corpus.janela.total_disponiveis", count=qtd_itens)
+
+    def criar_aba_idioma(chave_idioma_aba, fontes):
         frame = tk2.Frame(notebook)
         itens = []
         fontes_indisponiveis = []
@@ -330,19 +378,18 @@ def janela_selecionar_corpora(
                 for texto in textos
             )
 
-        texto_status = f"Total: {len(itens)} texto(s) disponível(is)"
-        if fontes_indisponiveis:
-            texto_status += (
-                "\nIndisponíveis: "
-                + ", ".join(sorted(set(fontes_indisponiveis)))
-            )
-        tk2.Label(
+        indisponiveis_unicos = sorted(set(fontes_indisponiveis))
+        etq_status = tk2.Label(
             frame,
-            text=texto_status,
+            text=_texto_status_aba(len(itens), indisponiveis_unicos),
             font=fonte_widget,
             foreground="gray",
             wraplength=560,
-        ).pack(side=tk.BOTTOM, pady=5)
+        )
+        etq_status.pack(side=tk.BOTTOM, pady=5)
+
+        etiquetas_indisponiveis = []
+        etq_nenhum_texto = None
 
         if itens:
             frame_lista = tk2.Frame(frame)
@@ -373,34 +420,55 @@ def janela_selecionar_corpora(
                 '<Double-Button-1>',
                 lambda event: carregar_e_fechar(),
             )
-        elif fontes_indisponiveis:
+        elif indisponiveis_unicos:
             frame_msg = tk2.Frame(frame)
             frame_msg.pack(expand=True)
-            for nome_corpus in sorted(set(fontes_indisponiveis)):
-                tk2.Label(
+            for nome_corpus in indisponiveis_unicos:
+                etq_indisp = tk2.Label(
                     frame_msg,
-                    text=f"Corpus '{nome_corpus}' não disponível.",
+                    text=t("corpus.janela.indisponivel", corpus=nome_corpus),
                     font=fonte_widget_negrito,
                     foreground='red',
-                ).pack(pady=5)
-                tk2.Label(
+                )
+                etq_indisp.pack(pady=5)
+                etq_download = tk2.Label(
                     frame_msg,
-                    text=f"Baixe com: nltk.download('{nome_corpus}')",
+                    text=t(
+                        "corpus.janela.instrucao_download",
+                        corpus=nome_corpus,
+                    ),
                     font=fonte_texto,
-                ).pack()
+                )
+                etq_download.pack()
+                etiquetas_indisponiveis.append(
+                    (nome_corpus, etq_indisp, etq_download)
+                )
         else:
-            tk2.Label(
+            etq_nenhum_texto = tk2.Label(
                 frame,
-                text=f"Nenhum texto disponível em {nome_exibido}.",
+                text=t(
+                    "corpus.janela.nenhum_texto",
+                    language=t(chave_idioma_aba),
+                ),
                 font=fonte_widget,
-            ).pack(expand=True)
+            )
+            etq_nenhum_texto.pack(expand=True)
 
+        abas_registradas.append({
+            "frame": frame,
+            "chave_idioma": chave_idioma_aba,
+            "qtd_itens": len(itens),
+            "indisponiveis": indisponiveis_unicos,
+            "etq_status": etq_status,
+            "etiquetas_indisponiveis": etiquetas_indisponiveis,
+            "etq_nenhum_texto": etq_nenhum_texto,
+        })
         return frame
 
-    for _, nome_idioma, fontes in corpora_por_idioma:
+    for _, chave_idioma_aba, fontes in corpora_por_idioma:
         notebook.add(
-            criar_aba_idioma(nome_idioma, fontes),
-            text=nome_idioma,
+            criar_aba_idioma(chave_idioma_aba, fontes),
+            text=t(chave_idioma_aba),
         )
     
     # Frame de botões
@@ -411,26 +479,31 @@ def janela_selecionar_corpora(
         """Carrega o texto selecionado e fecha a janela"""
         if not selecao['corpus'] or not selecao['arquivo']:
             messagebox.showwarning(
-                "Seleção vazia",
-                "Por favor, selecione um texto da lista.",
+                t("dialogo.selecao_vazia.titulo"),
+                t("corpus.erro.selecao_vazia"),
                 parent=janela
             )
             return
         
         try:
-            texto = obter_texto_corpus(selecao['corpus'], selecao['arquivo'])
+            texto = obter_texto_corpus(
+                selecao['corpus'],
+                selecao['arquivo'],
+                idioma_interface=idioma_ativo,
+            )
             callback_carregar_texto(texto, selecao['corpus'], selecao['arquivo'])
             janela.destroy()
         except Exception as e:
+            detalhe = str(e.__cause__ or e)
             messagebox.showerror(
-                "Erro ao carregar",
-                f"Não foi possível carregar o texto:\n{str(e)}",
+                t("corpus.erro.carregar_titulo"),
+                t("corpus.erro.carregar_mensagem", error=detalhe),
                 parent=janela
             )
     
     btn_carregar = tk2.Button(
         frame_botoes,
-        text="Carregar Texto",
+        text=t("corpus.botao.carregar"),
         command=carregar_e_fechar,
         style="SeletorCorpus.TButton",
     )
@@ -438,11 +511,47 @@ def janela_selecionar_corpora(
 
     btn_cancelar = tk2.Button(
         frame_botoes,
-        text="Cancelar",
+        text=t("botao.cancelar"),
         command=janela.destroy,
         style="SeletorCorpus.TButton",
     )
     btn_cancelar.pack(side=tk.LEFT, padx=5)
 
+    def atualizar_idioma_modal(novo_idioma):
+        nonlocal idioma_ativo
+        idioma_ativo = idiomas.normalizar_idioma(novo_idioma)
+        janela.title(t("corpus.janela.titulo"))
+        etq_instrucao.configure(text=t("corpus.janela.instrucao"))
+        btn_carregar.configure(text=t("corpus.botao.carregar"))
+        btn_cancelar.configure(text=t("botao.cancelar"))
+        for info_aba in abas_registradas:
+            nome_aba = t(info_aba["chave_idioma"])
+            notebook.tab(info_aba["frame"], text=nome_aba)
+            info_aba["etq_status"].configure(
+                text=_texto_status_aba(
+                    info_aba["qtd_itens"],
+                    info_aba["indisponiveis"],
+                )
+            )
+            for nome_corpus, etq_indisp, etq_download in info_aba[
+                "etiquetas_indisponiveis"
+            ]:
+                etq_indisp.configure(
+                    text=t("corpus.janela.indisponivel", corpus=nome_corpus)
+                )
+                etq_download.configure(
+                    text=t(
+                        "corpus.janela.instrucao_download",
+                        corpus=nome_corpus,
+                    )
+                )
+            if info_aba["etq_nenhum_texto"] is not None:
+                info_aba["etq_nenhum_texto"].configure(
+                    text=t("corpus.janela.nenhum_texto", language=nome_aba)
+                )
+
+    janela.atualizar_idioma = atualizar_idioma_modal
+
     utils.centralizar_modal(janela)
     janela.focus_set()
+    return janela

@@ -1,33 +1,42 @@
 """Funções para tokenização e análises linguísticas com spaCy."""
 
 import spacy
+from . import idiomas
 
 
-def tokenizar_texto(texto, pln):
+def tokenizar_texto(texto, pln, idioma_interface="pt"):
     """
     Tokeniza o texto usando um modelo spaCy.
     
     Args:
         texto: Texto a ser tokenizado
         pln: Modelo spaCy carregado
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Lista de tokens (excluindo espaços em branco)
     """
     if pln is None:
-        raise Exception("Nenhum modelo spaCy foi selecionado. Configure em Configurações > Selecionar Modelo SpaCy")
+        raise ValueError(
+            idiomas.traduzir(
+                "erro.spacy.modelo_nao_selecionado",
+                idioma_interface,
+            )
+        )
     
     doc = pln(texto)
     tokens = [token.text for token in doc if not token.is_space]
     return tokens
 
 
-def tokenizar_sentencas(texto, pln):
+def tokenizar_sentencas(texto, pln, idioma_interface="pt"):
     """Retorna as sentenças segmentadas pelo modelo spaCy carregado."""
     if pln is None:
         raise ValueError(
-            "Nenhum modelo spaCy foi selecionado. Configure em "
-            "Configurações > Selecionar Modelo SpaCy."
+            idiomas.traduzir(
+                "erro.spacy.modelo_nao_selecionado",
+                idioma_interface,
+            )
         )
 
     doc = pln(texto)
@@ -35,11 +44,19 @@ def tokenizar_sentencas(texto, pln):
         return [sentenca.text.strip() for sentenca in doc.sents if sentenca.text.strip()]
     except ValueError as erro:
         raise ValueError(
-            "O modelo spaCy não forneceu limites de sentença."
+            idiomas.traduzir(
+                "erro.spacy.sem_limites_sentenca",
+                idioma_interface,
+            )
         ) from erro
 
 
-def obter_stopwords(idioma='english', pln=None, personalizadas=None):
+def obter_stopwords(
+    idioma='english',
+    pln=None,
+    personalizadas=None,
+    idioma_interface="pt",
+):
     """Obtém stopwords dos padrões linguísticos do spaCy ou da lista personalizada."""
     codigos_idioma = {
         'portuguese': 'pt',
@@ -50,12 +67,18 @@ def obter_stopwords(idioma='english', pln=None, personalizadas=None):
 
     if idioma == 'personalizadas':
         return {palavra.casefold() for palavra in (personalizadas or set())}
-    if not idioma or idioma == '0':
+    if not idioma or idioma in {'0', 'False'}:
         return set()
 
     codigo = codigos_idioma.get(idioma)
     if codigo is None:
-        raise ValueError(f"Idioma de stopwords não suportado: {idioma}")
+        raise ValueError(
+            idiomas.traduzir(
+                "erro.spacy.idioma_stopwords_invalido",
+                idioma_interface,
+                language=idioma,
+            )
+        )
 
     if pln is not None and pln.lang == codigo:
         return pln.Defaults.stop_words
@@ -64,7 +87,13 @@ def obter_stopwords(idioma='english', pln=None, personalizadas=None):
     return classe_idioma.Defaults.stop_words
 
 
-def remover_stopwords(tokens, idioma='english', pln=None, personalizadas=None):
+def remover_stopwords(
+    tokens,
+    idioma='english',
+    pln=None,
+    personalizadas=None,
+    idioma_interface="pt",
+):
     """
     Remove stopwords dos tokens usando os padrões linguísticos do spaCy.
     
@@ -73,11 +102,17 @@ def remover_stopwords(tokens, idioma='english', pln=None, personalizadas=None):
         idioma: Idioma dos padrões spaCy ou 'personalizadas'
         pln: Modelo spaCy carregado, quando disponível
         personalizadas: Stopwords fornecidas pelo usuário
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Lista de tokens sem stopwords
     """
-    palavras_vazias = obter_stopwords(idioma, pln, personalizadas)
+    palavras_vazias = obter_stopwords(
+        idioma,
+        pln,
+        personalizadas,
+        idioma_interface=idioma_interface,
+    )
     return [token for token in tokens if token.casefold() not in palavras_vazias]
 
 
@@ -131,41 +166,53 @@ def formatar_tokens_para_exibicao(tokens):
     return ", ".join(tokens)
 
 
-def lematizar_tokens(texto, pln):
+def lematizar_tokens(texto, pln, idioma_interface="pt"):
     """
     Lematiza o texto usando spaCy (reduz palavras à forma base).
     
     Args:
         texto: Texto a ser lematizado
         pln: Modelo spaCy carregado
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Lista de lemas
     """
     if pln is None:
-        raise Exception("Nenhum modelo spaCy foi selecionado. Configure em Configurações > Selecionar Modelo SpaCy")
+        raise ValueError(
+            idiomas.traduzir(
+                "erro.spacy.modelo_nao_selecionado",
+                idioma_interface,
+            )
+        )
     
     doc = pln(texto)
     lemas = [token.lemma_ for token in doc if not token.is_space]
     return lemas
 
 
-def etiquetar_tokens(texto, pln):
+def etiquetar_tokens(texto, pln, idioma_interface="pt"):
     """
     Etiqueta o texto com POS tags usando spaCy.
     
     Args:
         texto: Texto a ser etiquetado
         pln: Modelo spaCy carregado
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Lista de tuplas (token, etiqueta_POS)
     """
     if pln is None:
-        raise Exception("Nenhum modelo spaCy foi selecionado. Configure em Configurações > Selecionar Modelo SpaCy")
+        raise ValueError(
+            idiomas.traduzir(
+                "erro.spacy.modelo_nao_selecionado",
+                idioma_interface,
+            )
+        )
     
     doc = pln(texto)
-    etiquetas = [(token.text, token.pos_) for token in doc if not token.is_space] # [(token.text, token.pos_) for token in doc if not token.is_space]
+    etiquetas = [(token.text, token.pos_) for token in doc if not token.is_space]
     return etiquetas
 
 
@@ -176,6 +223,7 @@ def processar_completo(
     etiquetar=False,
     morfologia=False,
     entidades_nomeadas=False,
+    idioma_interface="pt",
 ):
     """
     Processa o texto retornando os atributos selecionados para cada token.
@@ -187,18 +235,28 @@ def processar_completo(
         etiquetar: Se True, inclui etiqueta POS no resultado
         morfologia: Se True, inclui atributos morfológicos
         entidades_nomeadas: Se True, inclui a etiqueta IOB e o tipo de entidade
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Lista de tuplas com os dados solicitados
     """
     if pln is None:
-        raise Exception("Nenhum modelo spaCy foi selecionado. Configure em Configurações > Selecionar Modelo SpaCy")
+        raise ValueError(
+            idiomas.traduzir(
+                "erro.spacy.modelo_nao_selecionado",
+                idioma_interface,
+            )
+        )
 
     doc = pln(texto)
     if morfologia and not doc.has_annotation("MORPH"):
-        raise ValueError("O modelo spaCy não forneceu atributos morfológicos.")
+        raise ValueError(
+            idiomas.traduzir("erro.spacy.sem_morfologia", idioma_interface)
+        )
     if entidades_nomeadas and not {'ner', 'entity_ruler'}.intersection(pln.pipe_names):
-        raise ValueError("O modelo spaCy selecionado não possui componente de entidades nomeadas.")
+        raise ValueError(
+            idiomas.traduzir("erro.spacy.sem_entidades", idioma_interface)
+        )
 
     resultados = []
 
@@ -226,15 +284,19 @@ def processar_completo(
     return resultados
 
 
-def processar_sentencas_com_entidades(texto, pln):
+def processar_sentencas_com_entidades(texto, pln, idioma_interface="pt"):
     """Retorna as frases do spaCy e as entidades nomeadas encontradas em cada uma."""
     if pln is None:
         raise ValueError(
-            "Nenhum modelo spaCy foi selecionado. Configure em "
-            "Configurações > Selecionar Modelo SpaCy."
+            idiomas.traduzir(
+                "erro.spacy.modelo_nao_selecionado",
+                idioma_interface,
+            )
         )
     if not {'ner', 'entity_ruler'}.intersection(pln.pipe_names):
-        raise ValueError("O modelo spaCy selecionado não possui componente de entidades nomeadas.")
+        raise ValueError(
+            idiomas.traduzir("erro.spacy.sem_entidades", idioma_interface)
+        )
 
     doc = pln(texto)
     try:
@@ -251,8 +313,47 @@ def processar_sentencas_com_entidades(texto, pln):
         ]
     except ValueError as erro:
         raise ValueError(
-            "O modelo spaCy não forneceu limites de sentença."
+            idiomas.traduzir(
+                "erro.spacy.sem_limites_sentenca",
+                idioma_interface,
+            )
         ) from erro
+
+
+def obter_cabecalhos_processamento(
+    lematizar=False,
+    etiquetar=False,
+    morfologia=False,
+    entidades_nomeadas=False,
+    idioma_interface="pt",
+):
+    """Retorna a lista de cabeçalhos traduzidos do processamento completo."""
+    cabecalhos = [
+        idiomas.traduzir("resultado.cabecalho.token", idioma_interface)
+    ]
+    if lematizar:
+        cabecalhos.append(
+            idiomas.traduzir("resultado.cabecalho.lema", idioma_interface)
+        )
+    if etiquetar:
+        cabecalhos.append(
+            idiomas.traduzir("resultado.cabecalho.pos", idioma_interface)
+        )
+    if morfologia:
+        cabecalhos.append(
+            idiomas.traduzir(
+                "resultado.cabecalho.morfologia",
+                idioma_interface,
+            )
+        )
+    if entidades_nomeadas:
+        cabecalhos.append(
+            idiomas.traduzir(
+                "resultado.cabecalho.entidade_iob",
+                idioma_interface,
+            )
+        )
+    return cabecalhos
 
 
 def formatar_processamento_completo(
@@ -261,6 +362,7 @@ def formatar_processamento_completo(
     etiquetar=False,
     morfologia=False,
     entidades_nomeadas=False,
+    idioma_interface="pt",
 ):
     """
     Formata os dados processados para exibição em widget Text.
@@ -272,41 +374,49 @@ def formatar_processamento_completo(
         etiquetar: Se True, inclui etiqueta na formatação
         morfologia: Se True, inclui morfologia na formatação
         entidades_nomeadas: Se True, inclui a entidade na formatação
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         String formatada com uma entrada por linha
     """
-    cabecalhos = ["Token"]
-    if lematizar:
-        cabecalhos.append("Lema")
-    if etiquetar:
-        cabecalhos.append("POS")
-    if morfologia:
-        cabecalhos.append("Morfologia")
-    if entidades_nomeadas:
-        cabecalhos.append("Entidade nomeada (IOB)")
+    cabecalhos = obter_cabecalhos_processamento(
+        lematizar=lematizar,
+        etiquetar=etiquetar,
+        morfologia=morfologia,
+        entidades_nomeadas=entidades_nomeadas,
+        idioma_interface=idioma_interface,
+    )
 
     linhas = ["\t".join(cabecalhos)]
     for item in dados:
         linhas.append("\t".join(item))
     return "\n".join(linhas)
 
-def analisar_sentimento(texto, pln):
+
+def analisar_sentimento(texto, pln, idioma_interface="pt"):
     """
     Realiza análise de sentimento usando spacytextblob integrado ao spaCy.
     
     Args:
         texto: Texto a analisar
         pln: Modelo spaCy carregado
+        idioma_interface: Código do idioma ativo da interface
         
     Returns:
         Dicionário com 'polaridade' e 'subjetividade' (valores entre -1 e 1)
     """
     if not texto or not texto.strip():
-        raise Exception("Texto vazio para análise de sentimento")
+        raise ValueError(
+            idiomas.traduzir("erro.sentimento.texto_vazio", idioma_interface)
+        )
     
     if pln is None:
-        raise Exception("Nenhum modelo spaCy foi selecionado. Configure em Configurações > Selecionar Modelo SpaCy")
+        raise ValueError(
+            idiomas.traduzir(
+                "erro.spacy.modelo_nao_selecionado",
+                idioma_interface,
+            )
+        )
     
     try:
         # Adiciona o pipeline spacytextblob se não estiver presente
@@ -323,4 +433,10 @@ def analisar_sentimento(texto, pln):
             'subjetividade': round(subjetividade, 1)
         }
     except Exception as e:
-        raise Exception(f"Erro na análise de sentimento: {str(e)}")
+        raise RuntimeError(
+            idiomas.traduzir(
+                "erro.sentimento.processar",
+                idioma_interface,
+                error=str(e),
+            )
+        ) from e
