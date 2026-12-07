@@ -4,6 +4,8 @@ Software de tarefas básicas de Processamento de Linguagem Natural (PLN) com int
 
 Este trabalho se trata de um pré-requisito para a obtenção do título em Bacharel em Línguas Estrangeiras Aplicadas ao Multilinguismo e à Sociedade da Informação, desenvolvido na Universidade de Brasília (UnB).
 
+![Interface em português](assets/pt.gif)
+
 ## Visão 
 - Consulta e extração de conteúdo da Wikipedia
 - Corpora para testes em inglês, português, francês e espanhol
@@ -24,11 +26,14 @@ Este trabalho se trata de um pré-requisito para a obtenção do título em Bach
 # Instalar dependências
 pip install -r requirements.txt
 
-# Baixar modelos do spaCy (se necessário)
+# Baixar modelos do spaCy (caso não tenha baixado dos relases)
 python -m spacy download pt_core_news_sm
 python -m spacy download en_core_web_sm
 python -m spacy download fr_core_news_sm
 python -m spacy download es_core_news_sm
+
+#Baixar módulos do NLTK
+python -m nltk.downloader punkt_tab stopwords machado gutenberg europarl_raw udhr2
 ```
 
 ## Execução
@@ -53,6 +58,7 @@ PLN_LEA/
 │  ├─ ferramentas_spacy.py
 │  ├─ idiomas.py
 │  └─ utils.py
+├─ assets/
 └─ README.md
 ```
 

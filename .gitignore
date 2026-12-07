@@ -6,5 +6,6 @@ modulos/dist/*
 tempCodeRunnerFile.py
 .vscode/*
 __pycache__/*
-RULES.md
 interface.drawio
+dist/*
+build/*
