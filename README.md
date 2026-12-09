@@ -22,7 +22,7 @@ Este trabalho se trata de um pré-requisito para a obtenção do título em Bach
 
 ## Características
 - Foi criado com Python na versão 3.12.8 isolado em um ambiente virtual usando `venv`
-- Bibliotecas padrão do Python: `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`
+- Bibliotecas padrão do Python: `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`, `pathlib`
 - Bibliotecas externas: `nltk`, `spacy`, `ttkbootstrap`, `wikipedia-api`, `spacytextblob`
 - Modelos spaCy: `pt_core_news_sm`, `en_core_web_sm`, `fr_core_news_sm`, `es_core_news_sm`
 - Pacotes NLTK: `punkt_tab`, `stopwords`, `machado`, `gutenberg`, `europarl_raw` e `udhr2`

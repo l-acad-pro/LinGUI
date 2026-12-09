@@ -22,7 +22,7 @@ This project is a prerequisite for the Bachelor's degree in Foreign Languages Ap
 
 ## Features
 - Built with Python 3.12.8, isolated in a virtual environment using `venv`
-- Python standard libraries: `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`
+- Python standard libraries: `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`, `pathlib`
 - External libraries: `nltk`, `spacy`, `ttkbootstrap`, `wikipedia-api`, `spacytextblob`
 - spaCy models: `pt_core_news_sm`, `en_core_web_sm`, `fr_core_news_sm`, `es_core_news_sm`
 - NLTK packages: `punkt_tab`, `stopwords`, `machado`, `gutenberg`, `europarl_raw` and `udhr2`

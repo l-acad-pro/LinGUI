@@ -22,7 +22,7 @@ Ce travail constitue une condition préalable à l’obtention de la Licence (Ba
 
 ## Caractéristiques
 - Développé avec Python 3.12.8, isolé dans un environnement virtuel avec `venv`
-- Bibliothèques standard de Python : `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`
+- Bibliothèques standard de Python : `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`, `pathlib`
 - Bibliothèques externes : `nltk`, `spacy`, `ttkbootstrap`, `wikipedia-api`, `spacytextblob`
 - Modèles spaCy : `pt_core_news_sm`, `en_core_web_sm`, `fr_core_news_sm`, `es_core_news_sm`
 - Paquets NLTK : `punkt_tab`, `stopwords`, `machado`, `gutenberg`, `europarl_raw` et `udhr2`

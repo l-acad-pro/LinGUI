@@ -22,7 +22,7 @@ Este trabajo es un requisito previo para la obtención del título de Grado (Bac
 
 ## Características
 - Desarrollado con Python 3.12.8, aislado en un entorno virtual con `venv`
-- Bibliotecas estándar de Python: `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`
+- Bibliotecas estándar de Python: `tkinter`, `sys`, `os`, `subprocess`, `configparser`, `re`, `csv`, `json`, `pathlib`
 - Bibliotecas externas: `nltk`, `spacy`, `ttkbootstrap`, `wikipedia-api`, `spacytextblob`
 - Modelos de spaCy: `pt_core_news_sm`, `en_core_web_sm`, `fr_core_news_sm`, `es_core_news_sm`
 - Paquetes de NLTK: `punkt_tab`, `stopwords`, `machado`, `gutenberg`, `europarl_raw` y `udhr2`
