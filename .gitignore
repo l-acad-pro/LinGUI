@@ -9,3 +9,4 @@ __pycache__/*
 interface.drawio
 dist/*
 build/*
+LinGUI
